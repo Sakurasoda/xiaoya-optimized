@@ -255,9 +255,9 @@ namespace XiaoYaOpt
             _cboSubJob.SelectedIndexChanged += OnJobChanged;
             _grpProfile.Controls.AddRange(new Control[] { _cboJob, _cboSubJob });
 
-            AddLabel(_grpProfile, "角色", 508, 59);
+            AddLabel(_grpProfile, "角色", 434, 59);
             _cboCharSlot.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cboCharSlot.SetBounds(540, 56, 66, 23);
+            _cboCharSlot.SetBounds(466, 56, 72, 23);
             _cboCharSlot.DropDownWidth = 80;
             _cboCharSlot.Items.AddRange(new object[] { "不指定", "第 1 個", "第 2 個", "第 3 個", "第 4 個" });
             _tip.SetToolTip(_cboCharSlot, "這個角色在選角畫面的第幾個。\n" +
