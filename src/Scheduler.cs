@@ -6,14 +6,6 @@ using System.Threading;
 
 namespace XiaoYaOpt
 {
-    internal enum SendMode
-    {
-        /// <summary>SendMessage／PostMessage 直接送到遊戲視窗，不搶焦點（同原版）。</summary>
-        Background = 0,
-        /// <summary>先把遊戲視窗切到前景，再用 SendInput 模擬實體按鍵。</summary>
-        Foreground = 1
-    }
-
     internal sealed class SlotConfig
     {
         public bool Enabled;
@@ -30,27 +22,22 @@ namespace XiaoYaOpt
 
     internal sealed class RunConfig
     {
-        public SendMode Mode;
-        public bool RightButton;
+        /// <summary>多開時每個視窗的第一次施放錯開多久。</summary>
         public int StaggerMs;
         /// <summary>ECO 的 Ctrl+T 是切換拍照模式（隱藏 UI）。開始時送一次進入、停止時再送一次離開（同原版）。</summary>
         public bool SendCtrlT;
         /// <summary>已經用「拍照模式」按鈕手動切進拍照模式的視窗：開始時不再送、停止時也不切回。</summary>
         public HashSet<IntPtr> AlreadyInPhotoMode = new HashSet<IntPtr>();
-        /// <summary>
-        /// 背景點擊時先把實體游標移到點擊位置、點完再移回（游標會瞬間跳動）。
-        /// false = 同原版，只送滑鼠訊息、不動游標。
-        /// </summary>
-        public bool MoveCursorForClick;
     }
 
     /// <summary>
-    /// 單一執行緒的排程器。
+    /// 單一執行緒的排程器，按鍵與點擊都在背景送到遊戲視窗（不搶焦點、不動實體游標）。
     /// 原版用忙碌迴圈掃描視窗代碼，這裡改成「睡到下一個工作到期才醒來」，
     /// 沒有工作到期時執行緒完全不佔 CPU。
     ///
-    /// 單次施放的流程照原版 FUN_00402f45：
-    ///   按下 → 30ms → 放開 → （點滑鼠：按下 → 30ms → 放開）→ 等「延遲時間」
+    /// 單次施放的流程（原版 FUN_00402f45 為：按下 → 30ms → 放開 → 點擊 → 等「延遲時間」）：
+    ///   技能鍵按下（等遊戲處理完）→ 30ms → 放開 →（點擊：150ms → 按下 → 100ms → 放開）→ 等「延遲時間」
+    ///   Alt/Ctrl 組合鍵：標記修飾鍵按下 → 按下 → 60ms → 放開 → 40ms → 清除修飾鍵
     /// </summary>
     internal sealed class Scheduler
     {
@@ -71,18 +58,12 @@ namespace XiaoYaOpt
         private const uint KeySendTimeoutMs = 500;
         /// <summary>放開技能鍵後等多久才點滑鼠（原版 0）：讓遊戲先進入選目標狀態，點擊太早到會被忽略。</summary>
         private const int ClickGapMs = 150;
-        /// <summary>背景點擊（只送訊息）時滑鼠按住的時間（原版 30）：按下和放開落在同一幀時遊戲可能認不到。</summary>
-        private const int BgClickHoldMs = 100;
+        /// <summary>滑鼠按住的時間（原版 30）：按下和放開落在同一幀時遊戲可能認不到。</summary>
+        private const int ClickHoldMs = 100;
         /// <summary>Alt/Ctrl 組合鍵：技能鍵按住的時間（要跨過遊戲的一幀）。</summary>
         private const int ComboHoldMs = 60;
         /// <summary>Alt/Ctrl 組合鍵：放開技能鍵後修飾鍵再按住多久。</summary>
         private const int ComboReleaseMs = 40;
-        /// <summary>背景點擊時滑鼠按住的時間（要讓遊戲至少跑過一幀才會認到）。</summary>
-        private const int ClickHoldMs = 100;
-        /// <summary>放開後游標再停留的時間，讓遊戲處理完放開才把游標移回去。</summary>
-        private const int ClickSettleMs = 60;
-        /// <summary>判斷「游標還在我們放的位置」時容許的誤差（像素）。</summary>
-        private const int CursorSlackPx = 8;
 
         private readonly RunConfig _cfg;
         private readonly List<IntPtr> _windows;
@@ -248,35 +229,23 @@ namespace XiaoYaOpt
                         }
 
                         long keyUpAt; // 技能鍵放開的時間
-                        if (_cfg.Mode == SendMode.Background && slot.Modifier != 0)
+                        if (slot.Modifier != 0)
                         {
                             // Alt/Ctrl 組合鍵：按下到放開一次做完（期間讓遊戲認為修飾鍵被按住）
                             SendComboKey(job.Hwnd, slot.Modifier, slot.VirtualKey);
                             now = keyUpAt = _clock.ElapsedMilliseconds;
-                            if (slot.Mouse) Add(now + ClickGapMs, job.Hwnd, job.Slot, JobKind.MouseDown);
                         }
-                        else if (_cfg.Mode == SendMode.Background)
+                        else
                         {
                             SendKeyMessage(job.Hwnd, slot.VirtualKey, false);
                             now = _clock.ElapsedMilliseconds; // 從遊戲處理完按下起算（同原版）
                             keyUpAt = now + PressMs;
                             Add(keyUpAt, job.Hwnd, job.Slot, JobKind.KeyUp);
-                            if (slot.Mouse) Add(keyUpAt + ClickGapMs, job.Hwnd, job.Slot, JobKind.MouseDown);
                         }
-                        else
-                        {
-                            ActivateWindow(job.Hwnd);
-                            SendKeyInput(slot.VirtualKey, false);
-                            Thread.Sleep(PressMs);
-                            SendKeyInput(slot.VirtualKey, true);
-                            if (slot.Mouse) ClickForeground(job.Hwnd);
-                            now = keyUpAt = _clock.ElapsedMilliseconds;
-                        }
+                        if (slot.Mouse) Add(keyUpAt + ClickGapMs, job.Hwnd, job.Slot, JobKind.MouseDown);
                         Interlocked.Increment(ref _sent);
 
-                        long pressEnd = keyUpAt + (_cfg.Mode == SendMode.Background && slot.Mouse
-                            ? ClickGapMs + (_cfg.MoveCursorForClick ? ClickHoldMs + ClickSettleMs : BgClickHoldMs)
-                            : 0);
+                        long pressEnd = keyUpAt + (slot.Mouse ? ClickGapMs + ClickHoldMs : 0);
                         _busyUntil[job.Hwnd] = pressEnd + Math.Max(0, slot.DelayMs);
 
                         // 以排定時間為基準計算下一次，避免誤差累積；落後太多就從現在重新起算。
@@ -292,16 +261,9 @@ namespace XiaoYaOpt
                     break;
 
                 case JobKind.MouseDown:
-                    if (_cfg.MoveCursorForClick)
-                    {
-                        ClickWithCursor(job.Hwnd);
-                    }
-                    else
-                    {
-                        // 同原版 FUN_00403712：移動 → 按下，按住後再 移動 → 放開，不動實體游標。
-                        PostMouse(job.Hwnd, false);
-                        Add(now + BgClickHoldMs, job.Hwnd, job.Slot, JobKind.MouseUp);
-                    }
+                    // 同原版 FUN_00403712：移動 → 按下，按住後再 移動 → 放開，不動實體游標。
+                    PostMouse(job.Hwnd, false);
+                    Add(now + ClickHoldMs, job.Hwnd, job.Slot, JobKind.MouseUp);
                     break;
 
                 case JobKind.MouseUp:
@@ -314,8 +276,6 @@ namespace XiaoYaOpt
         {
             _jobs.Add(new Job { Due = due, Seq = ++_seq, Hwnd = hwnd, Slot = slot, Kind = kind });
         }
-
-        // ---------- 背景送出 ----------
 
         private static IntPtr KeyLParam(int vk, bool up)
         {
@@ -371,57 +331,18 @@ namespace XiaoYaOpt
             }
         }
 
-        /// <summary>點擊位置：遊戲視窗正中央（同原版）。</summary>
-        private static Native.POINT ClickPoint(IntPtr hwnd)
+        /// <summary>
+        /// 背景左鍵點擊遊戲視窗正中央（同原版），不動實體游標。
+        /// 注意：eco.exe 只在實體游標位於遊戲視窗範圍內時才採用訊息帶來的座標（FUN_0054e380）。
+        /// </summary>
+        private static void PostMouse(IntPtr hwnd, bool up)
         {
             Native.RECT rc;
             Native.GetClientRect(hwnd, out rc);
-            return new Native.POINT { X = rc.Right / 2, Y = rc.Bottom / 2 };
-        }
-
-        /// <summary>
-        /// 背景點擊。eco.exe 每一幀用 GetCursorPos 讀實體游標（FUN_0054e380）：
-        /// 實體游標在遊戲視窗範圍內時，才採用點擊訊息帶來的座標；不在範圍內就改用實體游標的位置，
-        /// 背景送出的點擊等於點到視窗外面。所以點擊前先把游標移到目標位置，送完再移回原處。
-        /// 遊戲只比對座標，視窗被其他視窗蓋住也沒關係；按住一段時間，讓遊戲至少跑過一幀。
-        /// </summary>
-        private void ClickWithCursor(IntPtr hwnd)
-        {
-            Native.POINT target = ClickPoint(hwnd);
-            Native.ClientToScreen(hwnd, ref target);
-            Native.POINT saved;
-            bool haveSaved = Native.GetCursorPos(out saved);
-
-            Native.SetCursorPos(target.X, target.Y);
-            PostMouse(hwnd, false);
-            Thread.Sleep(ClickHoldMs);
-            PostMouse(hwnd, true);
-            Thread.Sleep(ClickSettleMs);
-
-            // 使用者在這段時間內自己移動了滑鼠，就不要把游標拉回去。
-            // 螢幕有縮放時，讀回的游標座標會和設定值差 1～2 像素，所以容許一點誤差。
-            Native.POINT now;
-            if (haveSaved && Native.GetCursorPos(out now)
-                && Math.Abs(now.X - target.X) <= CursorSlackPx && Math.Abs(now.Y - target.Y) <= CursorSlackPx)
-                Native.SetCursorPos(saved.X, saved.Y);
-        }
-
-        private void PostMouse(IntPtr hwnd, bool up)
-        {
-            Native.POINT p = ClickPoint(hwnd);
-            IntPtr pos = Native.MakeLParam(p.X, p.Y);
-            if (!up)
-            {
-                Native.PostMessageW(hwnd, Native.WM_MOUSEMOVE, IntPtr.Zero, pos);
-                Native.PostMessageW(hwnd, _cfg.RightButton ? Native.WM_RBUTTONDOWN : Native.WM_LBUTTONDOWN,
-                    new IntPtr(_cfg.RightButton ? Native.MK_RBUTTON : Native.MK_LBUTTON), pos);
-            }
-            else
-            {
-                Native.PostMessageW(hwnd, Native.WM_MOUSEMOVE, IntPtr.Zero, pos); // 原版放開前也會先送一次移動
-                Native.PostMessageW(hwnd, _cfg.RightButton ? Native.WM_RBUTTONUP : Native.WM_LBUTTONUP,
-                    IntPtr.Zero, pos);
-            }
+            IntPtr pos = Native.MakeLParam(rc.Right / 2, rc.Bottom / 2);
+            Native.PostMessageW(hwnd, Native.WM_MOUSEMOVE, IntPtr.Zero, pos); // 原版按下、放開前都會先送一次移動
+            if (!up) Native.PostMessageW(hwnd, Native.WM_LBUTTONDOWN, new IntPtr(Native.MK_LBUTTON), pos);
+            else Native.PostMessageW(hwnd, Native.WM_LBUTTONUP, IntPtr.Zero, pos);
         }
 
         /// <summary>
@@ -440,8 +361,7 @@ namespace XiaoYaOpt
             Thread.Sleep(50);
         }
 
-        // ---------- 前景送出 ----------
-
+        /// <summary>模擬實體按鍵（只給 Ctrl+T 的 Ctrl 用）。</summary>
         private static void SendKeyInput(int vk, bool up)
         {
             var input = new Native.INPUT { type = Native.INPUT_KEYBOARD };
@@ -449,40 +369,6 @@ namespace XiaoYaOpt
             input.u.ki.wScan = (ushort)Native.MapVirtualKeyW((uint)vk, 0);
             input.u.ki.dwFlags = Native.KEYEVENTF_SCANCODE | (up ? Native.KEYEVENTF_KEYUP : 0);
             Native.SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Native.INPUT)));
-        }
-
-        private void ClickForeground(IntPtr hwnd)
-        {
-            Native.POINT p = ClickPoint(hwnd);
-            Native.ClientToScreen(hwnd, ref p);
-            Native.SetCursorPos(p.X, p.Y);
-            SendMouseInput(false);
-            Thread.Sleep(PressMs);
-            SendMouseInput(true);
-        }
-
-        private void SendMouseInput(bool up)
-        {
-            var input = new Native.INPUT { type = Native.INPUT_MOUSE };
-            if (_cfg.RightButton)
-                input.u.mi.dwFlags = up ? Native.MOUSEEVENTF_RIGHTUP : Native.MOUSEEVENTF_RIGHTDOWN;
-            else
-                input.u.mi.dwFlags = up ? Native.MOUSEEVENTF_LEFTUP : Native.MOUSEEVENTF_LEFTDOWN;
-            Native.SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Native.INPUT)));
-        }
-
-        private static void ActivateWindow(IntPtr hwnd)
-        {
-            if (Native.GetForegroundWindow() == hwnd) return;
-            if (Native.IsIconic(hwnd)) Native.ShowWindow(hwnd, Native.SW_RESTORE);
-
-            uint pid;
-            uint me = Native.GetCurrentThreadId();
-            uint fg = Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out pid);
-            bool attached = fg != 0 && fg != me && Native.AttachThreadInput(me, fg, true);
-            Native.SetForegroundWindow(hwnd);
-            if (attached) Native.AttachThreadInput(me, fg, false);
-            Thread.Sleep(50); // 給遊戲一點時間接收焦點
         }
     }
 }

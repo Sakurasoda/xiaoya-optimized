@@ -31,11 +31,20 @@ namespace XiaoYaOpt
         /// <summary>把帳號寫進 eco.ini 的 [Login] ID=，並打開 [Env] KeepID（登入畫面才會帶出帳號）。</summary>
         public static void WriteLoginId(string gameDir, string id)
         {
+            UpdateIni(gameDir, lines =>
+            {
+                SetKey(lines, "Login", "ID", id);
+                SetKey(lines, "Env", "KeepID", "1");
+            });
+        }
+
+        /// <summary>讀出 eco.ini、套用修改、照原本的編碼寫回（沒有檔案時建立 UTF-16 LE，和遊戲自己寫的一樣）。</summary>
+        private static void UpdateIni(string gameDir, Action<List<string>> edit)
+        {
             string path = IniPath(gameDir);
-            Encoding enc = Encoding.Unicode; // 遊戲自己寫的 eco.ini 是 UTF-16 LE
+            Encoding enc = Encoding.Unicode;
             var lines = File.Exists(path) ? ReadLines(path, out enc) : new List<string>();
-            SetKey(lines, "Login", "ID", id);
-            SetKey(lines, "Env", "KeepID", "1");
+            edit(lines);
             File.WriteAllText(path, string.Join("\r\n", lines), enc);
         }
 
@@ -46,11 +55,7 @@ namespace XiaoYaOpt
         public static void WriteCharacterMacro(string gameDir, int slot, string macroName)
         {
             if (slot < 1 || slot > 4) throw new ArgumentOutOfRangeException("slot");
-            string path = IniPath(gameDir);
-            Encoding enc = Encoding.Unicode;
-            var lines = File.Exists(path) ? ReadLines(path, out enc) : new List<string>();
-            SetKey(lines, "Env", "MacroName" + slot, macroName);
-            File.WriteAllText(path, string.Join("\r\n", lines), enc);
+            UpdateIni(gameDir, lines => SetKey(lines, "Env", "MacroName" + slot, macroName));
         }
 
         /// <summary>開啟遊戲啟動器（和直接點兩下一樣，需要系統管理員權限時會跳出 UAC）。</summary>
