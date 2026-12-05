@@ -183,7 +183,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 輸出：`bin\XiaoYaOpt.exe`（`data\技能時間表.csv` 會一起複製到 `bin\`）。若 `assets\app.ico` 存在（只在本機，不在 repo），會內嵌成程式圖示。
 
-打包發布用的 zip（`XiaoYaOpt.exe` + `技能時間表.csv` + `README.md` + 教學圖片）：
+打包發布用的 zip（`XiaoYaOpt.exe` + `技能時間表.csv` + 精簡版 `README.md`，取自 `docsREADME-release.md`；完整說明留在 GitHub）。程式直接編譯到打包資料夾，小雅執行中也能打包：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\release.ps1 -Version 1.0.0
