@@ -295,6 +295,8 @@ namespace XiaoYaOpt
                 var sel = _cboShortcut.SelectedItem;
                 string keep = sel is ShortcutSet ? ((ShortcutSet)sel).Name
                     : Convert.ToString(sel) == NoShortcut ? "" : (_current != null ? _current.Shortcut : "");
+                // 還不知道遊戲資料夾時，從正在執行的遊戲自動偵測（不跳出詢問視窗；找到會記進設定檔）
+                if (!DualJobDb.LooksLikeGameDir(_gameDir)) EnsureGameDir(null);
                 FillShortcutList(keep);
             };
             _tip.SetToolTip(_cboShortcut, "綁定遊戲裡的一組巨集（下拉顯示巨集名稱，檔案是遊戲資料夾的 config\\MACROnn.xml）。\n" +

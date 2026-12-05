@@ -20,6 +20,7 @@ $images = Join-Path $root 'docs\images'
 if (Test-Path $images) {
     New-Item -ItemType Directory -Force (Join-Path $stage 'docs\images') | Out-Null
     Copy-Item (Join-Path $images '*.png') (Join-Path $stage 'docs\images')
+    Copy-Item (Join-Path $images '*.jpg') (Join-Path $stage 'docs\images')
 }
 
 $zip = Join-Path $dist "XiaoYaOpt-$Version.zip"
