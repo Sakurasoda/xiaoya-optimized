@@ -11,6 +11,7 @@ using System.Text.RegularExpressions;
 // args: gameSsp zhSsp jpSsp wikiHtmlDir outCsv [specialSkillsCsv]
 //   or: --special existingTable.csv specialSkillsCsv outCsv   (patch special skills into an existing table)
 //   or: --publish existingTable.csv out技能時間表.csv          (strip to wiki-only columns for distribution)
+//   or: --wiki-fill existingTable.csv wikiHtmlDir outCsv       (add wiki data for skills the table has no wiki data for yet)
 static class SkillMerge
 {
     const int RecBase = 0x30000, RecSize = 728;
@@ -54,6 +55,7 @@ static class SkillMerge
     {
         string html = File.ReadAllText(path, Encoding.UTF8);
         var list = new List<WikiSkill>();
+        var summary = ParseSummary(html);
         var heads = Regex.Matches(html, "<h2 id=\"(?<id>[^\"]*)\"[^>]*>(?<h>.*?)</h2>", RegexOptions.Singleline);
         for (int i = 0; i < heads.Count; i++)
         {
@@ -61,9 +63,18 @@ static class SkillMerge
             int end = i + 1 < heads.Count ? heads[i + 1].Index : html.Length;
             string body = html.Substring(start, end - start);
             var metaMatches = Regex.Matches(body, "<div class=\"wiki-skill-meta-line\"><strong>(?<k>[^<]*?):?</strong>(?<v>.*?)</div>", RegexOptions.Singleline);
-            if (metaMatches.Count == 0) continue; // not a skill section
+            string anchor = heads[i].Groups["id"].Value;
+            string[] sum;
+            bool fromSummary = metaMatches.Count == 0 && summary.TryGetValue(anchor, out sum);
+            // 有些技能段落（例如死靈法師的 Life Absorption）沒有類型／習得等級那幾行，改用頁首技能總表的資料
+            if (metaMatches.Count == 0 && !fromSummary) continue; // not a skill section
             string head = Regex.Replace(heads[i].Groups["h"].Value, "<a [^>]*>.*?</a>", "", RegexOptions.Singleline);
-            var sk = new WikiSkill { Job = job, Name = Clean(head), Anchor = heads[i].Groups["id"].Value };
+            var sk = new WikiSkill { Job = job, Name = Clean(head), Anchor = anchor };
+            if (fromSummary)
+            {
+                sum = summary[anchor];
+                sk.JobLv = sum[0]; sk.Type = sum[1]; sk.MaxLv = sum[2];
+            }
             foreach (Match m in metaMatches)
             {
                 string k = Clean(m.Groups["k"].Value).TrimEnd(':'), v = Clean(m.Groups["v"].Value);
@@ -96,9 +107,125 @@ static class SkillMerge
                     sk.Levels.Add(wl);
                 }
             }
+            if (fromSummary) RefineFromProse(sk, body);
             list.Add(sk);
         }
         return list;
+    }
+
+    /// <summary>頁首的技能總表（Skill Summary）：段落錨點 → {習得職業等級, 類型, 最高等級}。</summary>
+    static Dictionary<string, string[]> ParseSummary(string html)
+    {
+        var map = new Dictionary<string, string[]>();
+        var sm = Regex.Match(html, "<h2 id=\"skill-summary\".*?<table>(?<t>.*?)</table>", RegexOptions.Singleline);
+        if (!sm.Success) return map;
+        var headers = Regex.Matches(sm.Groups["t"].Value, "<th[^>]*>(?<c>.*?)</th>", RegexOptions.Singleline).Cast<Match>().Select(m => Clean(m.Groups["c"].Value)).ToList();
+        int cLv = headers.IndexOf("Job Lv"), cSkill = headers.IndexOf("Skill"), cType = headers.IndexOf("Type"), cMax = headers.IndexOf("Max Lv");
+        if (cSkill < 0) return map;
+        foreach (Match tr in Regex.Matches(sm.Groups["t"].Value, "<tr>(?<r>.*?)</tr>", RegexOptions.Singleline))
+        {
+            var cells = Regex.Matches(tr.Groups["r"].Value, "<td[^>]*>(?<c>.*?)</td>", RegexOptions.Singleline).Cast<Match>().Select(m => m.Groups["c"].Value).ToList();
+            if (cells.Count <= cSkill) continue;
+            var href = Regex.Match(cells[cSkill], "href=\"#(?<a>[^\"]+)\"");
+            if (!href.Success) continue;
+            Func<int, string> cell = c => c >= 0 && c < cells.Count ? Clean(cells[c]) : "";
+            map[href.Groups["a"].Value] = new[] { cell(cLv), cell(cType), cell(cMax) };
+        }
+        return map;
+    }
+
+    /// <summary>
+    /// 技能總表的類型只有 Active／Passive。段落的說明寫了「N-second」而表格沒有 Duration 欄時，把它當成持續時間；
+    /// 有持續時間、而且是加在自己身上的效果（self buff、the caster's …），類型改成 Active self-buff，
+    /// 小雅才會用「持續時間 − 3 秒」當技能時間，而不是一直重放。
+    /// </summary>
+    static void RefineFromProse(WikiSkill sk, string body)
+    {
+        var p = Regex.Match(body, "<p>(?<p>.*?)</p>", RegexOptions.Singleline);
+        string prose = p.Success ? Clean(p.Groups["p"].Value) : "";
+        if (!sk.Headers.Contains("Duration"))
+        {
+            var sec = Regex.Match(prose, @"(\d+(?:\.\d+)?)-second");
+            if (sec.Success)
+            {
+                sk.Headers.Add("Duration");
+                foreach (var wl in sk.Levels) wl.Cells["Duration"] = sec.Groups[1].Value + " sec";
+            }
+        }
+        if (sk.Headers.Contains("Duration") && string.Equals(sk.Type, "Active", StringComparison.OrdinalIgnoreCase)
+            && Regex.IsMatch(prose, @"\bself[- ]buff\b|\bthe caster's\b", RegexOptions.IgnoreCase))
+            sk.Type = "Active self-buff";
+    }
+
+    /// <summary>
+    /// 補入官網資料模式：把官網有、但既有技能表還沒有官網資料的技能補進去（不需要原版遊戲檔）。
+    /// 依原文名稱（英文）或日文名稱對應；同名有好幾個 ID 時，依最高等級與 MP 擇一（同主模式）。
+    /// </summary>
+    static void WikiFill(string inCsv, string wikiDir, string outCsv)
+    {
+        var lines = File.ReadAllLines(inCsv, Encoding.UTF8);
+        var header = ParseCsvLine(lines[0]);
+        Func<string, int> col = n => { int i = header.IndexOf(n); if (i < 0) throw new InvalidDataException("技能表缺少欄位：" + n); return i; };
+        int cId = col("技能ID"), cLv = col("等級"), cOrig = col("原文名稱"), cJp = col("日文名稱"), cMp = col("MP消耗(客戶端)"),
+            cWMp = col("官網MP"), cWSp = col("官網SP"), cCast = col("詠唱時間(秒)"), cCd = col("冷卻時間(秒)"), cDur = col("持續時間(秒)"),
+            cJob = col("職業"), cEn = col("官網英文名"), cType = col("類型"), cTarget = col("目標"), cRange = col("射程"),
+            cJobLv = col("習得職業等級"), cOther = col("官網其他數值"), cHow = col("官網對應方式");
+        var rows = new List<List<string>>();
+        for (int i = 1; i < lines.Length; i++)
+        {
+            var r = ParseCsvLine(lines[i]);
+            while (r.Count < header.Count) r.Add("");
+            rows.Add(r);
+        }
+        var known = new HashSet<string>(rows.Where(r => r[cEn].Length > 0).Select(r => Norm(r[cEn])));
+        var byId = rows.Where(r => r[cId].Length > 0).GroupBy(r => r[cId]).ToDictionary(g => g.Key, g => g.ToList());
+        string[] mainCols = { "Lv", "MP", "SP", "Cast time", "Cooldown", "Duration" };
+
+        var wiki = new List<WikiSkill>();
+        foreach (string f in Directory.GetFiles(wikiDir, "*.html").OrderBy(x => x))
+            wiki.AddRange(ParseWiki(f, Path.GetFileNameWithoutExtension(f)));
+        int filled = 0;
+        foreach (var group in wiki.Where(w => !known.Contains(Norm(w.Name))).GroupBy(w => Norm(w.Name)))
+        {
+            var w = group.First();
+            var cands = byId.Where(kv => kv.Value[0][cEn].Length == 0
+                && (Norm(kv.Value[0][cOrig]) == Norm(w.Name) || (w.Alias != null && Norm(kv.Value[0][cJp]) == Norm(w.Alias)))).ToList();
+            if (cands.Count == 0) { Console.WriteLine("  not in table: [{0}] {1}", w.Job, w.Name); continue; }
+            int maxLv; int.TryParse(w.MaxLv, out maxLv);
+            var best = cands.OrderByDescending(kv =>
+            {
+                int score = 0, lv;
+                if (maxLv > 0 && kv.Value.Max(r => int.TryParse(r[cLv], out lv) ? lv : 0) == maxLv) score += 50;
+                foreach (var wl in w.Levels)
+                {
+                    var r = kv.Value.FirstOrDefault(x => x[cLv] == wl.Lv.ToString());
+                    if (r != null && Get(wl, "MP") == r[cMp]) score += 10;
+                }
+                uint id; if (uint.TryParse(kv.Key, out id) && id < 10000) score += 5;
+                return score;
+            }).ThenBy(kv => uint.Parse(kv.Key)).First();
+
+            string jobs = string.Join("、", group.Select(x => x.Job).Distinct());
+            foreach (var r in best.Value)
+            {
+                int lv; int.TryParse(r[cLv], out lv);
+                var wl = w.Levels.FirstOrDefault(x => x.Lv == lv) ?? (w.Levels.Count == 1 ? w.Levels[0] : null);
+                r[cWMp] = Get(wl, "MP"); r[cWSp] = Get(wl, "SP");
+                r[cCast] = Seconds(Get(wl, "Cast time")); r[cCd] = Seconds(Get(wl, "Cooldown")); r[cDur] = Seconds(Get(wl, "Duration"));
+                r[cJob] = jobs; r[cEn] = w.Name; r[cType] = w.Type ?? ""; r[cTarget] = w.Target ?? ""; r[cRange] = w.Range ?? "";
+                r[cJobLv] = w.JobLv ?? "";
+                r[cOther] = wl == null ? "" : string.Join("; ", wl.Cells.Where(c => !mainCols.Contains(c.Key)).Select(c => c.Key + "=" + c.Value));
+                r[cHow] = "英文名（補入）";
+            }
+            filled++;
+            Console.WriteLine("  filled [{0}] {1} -> id {2} ({3} levels, type {4}, job lv {5})", jobs, w.Name, best.Key, best.Value.Count, w.Type, w.JobLv);
+        }
+        using (var wr = new StreamWriter(outCsv, false, new UTF8Encoding(true)))
+        {
+            wr.WriteLine(string.Join(",", header));
+            foreach (var r in rows) wr.WriteLine(string.Join(",", r.Select(Csv)));
+        }
+        Console.WriteLine("wiki skills filled: {0}", filled);
     }
 
     static string Get(WikiLevel wl, string key)
@@ -269,6 +396,11 @@ static class SkillMerge
         if (args.Length == 4 && args[0] == "--special")
         {
             PatchSpecial(args[1], args[2], args[3]);
+            return;
+        }
+        if (args.Length == 4 && args[0] == "--wiki-fill")
+        {
+            WikiFill(args[1], args[2], args[3]);
             return;
         }
         if (args.Length == 3 && args[0] == "--publish")

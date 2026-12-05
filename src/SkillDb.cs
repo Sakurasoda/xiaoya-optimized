@@ -9,6 +9,7 @@ namespace XiaoYaOpt
 {
     internal sealed class SkillInfo
     {
+        public uint Id;
         public string ZhName;
         public string EnName;
         public int Level;
@@ -110,6 +111,7 @@ namespace XiaoYaOpt
                         : cZh >= 0 ? row[cZh].Trim() : "";
                     var info = new SkillInfo
                     {
+                        Id = id,
                         ZhName = zh,
                         EnName = row[cWikiEn].Length > 0 ? row[cWikiEn] : orig,
                         Level = lv,
@@ -124,6 +126,8 @@ namespace XiaoYaOpt
                     // 官網英文名與遊戲原文名都建索引；有官網時間資料的列優先。
                     db.Add(row[cWikiEn], lv, info);
                     db.Add(orig, lv, info);
+                    // 遊戲顯示的名稱也建索引：遊戲快捷列（/useskill 名稱 等級）存的是這個名稱
+                    db.Add(zh, lv, info);
 
                     // 依技能 ID 索引（副職業表用 ID 對應）
                     if (id != 0)

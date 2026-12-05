@@ -18,6 +18,8 @@ namespace XiaoYaOpt
     {
         public bool Enabled;
         public int VirtualKey;
+        /// <summary>同時按住的修飾鍵：0 = 無、Native.VK_MENU = Alt、Native.VK_CONTROL = Ctrl。</summary>
+        public int Modifier;
         /// <summary>同一個技能兩次施放的間隔（原版「技能時間」）。</summary>
         public int IntervalMs;
         /// <summary>按完技能後是否點一下滑鼠左鍵（原版「鼠標」）。</summary>
@@ -71,6 +73,10 @@ namespace XiaoYaOpt
         private const int ClickGapMs = 150;
         /// <summary>背景點擊（只送訊息）時滑鼠按住的時間（原版 30）：按下和放開落在同一幀時遊戲可能認不到。</summary>
         private const int BgClickHoldMs = 100;
+        /// <summary>Alt/Ctrl 組合鍵：技能鍵按住的時間（要跨過遊戲的一幀）。</summary>
+        private const int ComboHoldMs = 60;
+        /// <summary>Alt/Ctrl 組合鍵：放開技能鍵後修飾鍵再按住多久。</summary>
+        private const int ComboReleaseMs = 40;
         /// <summary>背景點擊時滑鼠按住的時間（要讓遊戲至少跑過一幀才會認到）。</summary>
         private const int ClickHoldMs = 100;
         /// <summary>放開後游標再停留的時間，讓遊戲處理完放開才把游標移回去。</summary>
@@ -241,12 +247,21 @@ namespace XiaoYaOpt
                             return;
                         }
 
-                        if (_cfg.Mode == SendMode.Background)
+                        long keyUpAt; // 技能鍵放開的時間
+                        if (_cfg.Mode == SendMode.Background && slot.Modifier != 0)
+                        {
+                            // Alt/Ctrl 組合鍵：按下到放開一次做完（期間讓遊戲認為修飾鍵被按住）
+                            SendComboKey(job.Hwnd, slot.Modifier, slot.VirtualKey);
+                            now = keyUpAt = _clock.ElapsedMilliseconds;
+                            if (slot.Mouse) Add(now + ClickGapMs, job.Hwnd, job.Slot, JobKind.MouseDown);
+                        }
+                        else if (_cfg.Mode == SendMode.Background)
                         {
                             SendKeyMessage(job.Hwnd, slot.VirtualKey, false);
                             now = _clock.ElapsedMilliseconds; // 從遊戲處理完按下起算（同原版）
-                            Add(now + PressMs, job.Hwnd, job.Slot, JobKind.KeyUp);
-                            if (slot.Mouse) Add(now + PressMs + ClickGapMs, job.Hwnd, job.Slot, JobKind.MouseDown);
+                            keyUpAt = now + PressMs;
+                            Add(keyUpAt, job.Hwnd, job.Slot, JobKind.KeyUp);
+                            if (slot.Mouse) Add(keyUpAt + ClickGapMs, job.Hwnd, job.Slot, JobKind.MouseDown);
                         }
                         else
                         {
@@ -255,12 +270,12 @@ namespace XiaoYaOpt
                             Thread.Sleep(PressMs);
                             SendKeyInput(slot.VirtualKey, true);
                             if (slot.Mouse) ClickForeground(job.Hwnd);
-                            now = _clock.ElapsedMilliseconds;
+                            now = keyUpAt = _clock.ElapsedMilliseconds;
                         }
                         Interlocked.Increment(ref _sent);
 
-                        long pressEnd = now + (_cfg.Mode == SendMode.Background
-                            ? PressMs + (!slot.Mouse ? 0 : ClickGapMs + (_cfg.MoveCursorForClick ? ClickHoldMs + ClickSettleMs : BgClickHoldMs))
+                        long pressEnd = keyUpAt + (_cfg.Mode == SendMode.Background && slot.Mouse
+                            ? ClickGapMs + (_cfg.MoveCursorForClick ? ClickHoldMs + ClickSettleMs : BgClickHoldMs)
                             : 0);
                         _busyUntil[job.Hwnd] = pressEnd + Math.Max(0, slot.DelayMs);
 
@@ -319,6 +334,41 @@ namespace XiaoYaOpt
             IntPtr result;
             Native.SendMessageTimeoutW(hwnd, up ? Native.WM_KEYUP : Native.WM_KEYDOWN,
                 new IntPtr(vk), KeyLParam(vk, up), Native.SMTO_ABORTIFHUNG, KeySendTimeoutMs, out result);
+        }
+
+        /// <summary>
+        /// 背景送 Alt/Ctrl + 技能鍵。遊戲每一幀用 GetKeyState 讀 Ctrl/Alt（eco.exe FUN_0054e290），
+        /// 背景訊息不會改變按鍵狀態，所以暫時把小雅的輸入狀態和遊戲執行緒連在一起（AttachThreadInput），
+        /// 在共用的按鍵狀態裡標記修飾鍵按下，送完技能鍵再清掉、斷開。不按實體按鍵，不影響前景程式。
+        /// 一次只連一個遊戲，避免多個遊戲被連在一起互相影響。
+        /// </summary>
+        private static void SendComboKey(IntPtr hwnd, int modifier, int vk)
+        {
+            uint pid;
+            uint gameThread = Native.GetWindowThreadProcessId(hwnd, out pid);
+            uint me = Native.GetCurrentThreadId();
+            bool attached = gameThread != 0 && Native.AttachThreadInput(me, gameThread, true);
+            int side = modifier == Native.VK_MENU ? Native.VK_LMENU : Native.VK_LCONTROL;
+            var state = new byte[256];
+            try
+            {
+                Native.GetKeyboardState(state);
+                state[modifier] |= 0x80;
+                state[side] |= 0x80;
+                Native.SetKeyboardState(state);
+                SendKeyMessage(hwnd, vk, false);
+                Thread.Sleep(ComboHoldMs);  // 讓遊戲至少跑過一幀，讀到「修飾鍵 + 技能鍵」同時按著
+                SendKeyMessage(hwnd, vk, true);
+                Thread.Sleep(ComboReleaseMs); // 放開技能鍵後修飾鍵再多按一下，順序同實際按鍵
+            }
+            finally
+            {
+                Native.GetKeyboardState(state);
+                state[modifier] &= 0x7F;
+                state[side] &= 0x7F;
+                Native.SetKeyboardState(state);
+                if (attached) Native.AttachThreadInput(me, gameThread, false);
+            }
         }
 
         /// <summary>點擊位置：遊戲視窗正中央（同原版）。</summary>

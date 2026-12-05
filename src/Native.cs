@@ -66,6 +66,12 @@ namespace XiaoYaOpt
         [DllImport("kernel32.dll")]
         public static extern uint GetCurrentThreadId();
 
+        [DllImport("user32.dll")]
+        public static extern bool GetKeyboardState(byte[] state);
+
+        [DllImport("user32.dll")]
+        public static extern bool SetKeyboardState(byte[] state);
+
         [DllImport("user32.dll", SetLastError = true)]
         public static extern uint SendInput(uint count, INPUT[] inputs, int size);
 
@@ -118,6 +124,9 @@ namespace XiaoYaOpt
 
         public const uint MOD_CONTROL = 0x0002;
         public const int VK_CONTROL = 0x11;
+        public const int VK_MENU = 0x12; // Alt
+        public const int VK_LCONTROL = 0xA2;
+        public const int VK_LMENU = 0xA4;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct POINT

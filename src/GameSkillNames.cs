@@ -22,11 +22,35 @@ namespace XiaoYaOpt
             return Path.Combine(gameDir ?? "", @"data\effect\effect.ssp");
         }
 
+        /// <summary>
+        /// 某個遊戲語系的技能檔：預設語系（en）用 data\，其他語系用 lang\&lt;代碼&gt;\data\（遊戲外掛切換語系時讀的位置）。
+        /// 該語系沒有技能檔時退回 data\。
+        /// </summary>
+        public static string PathIn(string gameDir, string lang)
+        {
+            if (!string.IsNullOrEmpty(lang) && lang != GameLanguage.Default)
+            {
+                string p = Path.Combine(gameDir ?? "", "lang", lang, @"data\effect\effect.ssp");
+                if (File.Exists(p)) return p;
+            }
+            return PathIn(gameDir);
+        }
+
         /// <summary>技能 ID → 名稱（同一 ID 取第一個非空名稱）。讀不到時回傳空的字典。</summary>
         public static Dictionary<uint, string> Load(string gameDir)
         {
+            return LoadFile(gameDir, PathIn(gameDir));
+        }
+
+        /// <summary>某個遊戲語系的技能名稱（技能 ID → 名稱）。</summary>
+        public static Dictionary<uint, string> Load(string gameDir, string lang)
+        {
+            return LoadFile(gameDir, PathIn(gameDir, lang));
+        }
+
+        private static Dictionary<uint, string> LoadFile(string gameDir, string path)
+        {
             var names = new Dictionary<uint, string>();
-            string path = PathIn(gameDir);
             if (string.IsNullOrEmpty(gameDir) || !File.Exists(path)) return names;
             byte[] b;
             try { b = File.ReadAllBytes(path); }

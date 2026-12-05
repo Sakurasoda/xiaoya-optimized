@@ -17,6 +17,8 @@ namespace XiaoYaOpt
         {
             public string Name;
             public int Vk;
+            /// <summary>0、Native.VK_MENU（Alt）或 Native.VK_CONTROL（Ctrl）。</summary>
+            public int Modifier;
             public override string ToString() { return Name; }
         }
 
@@ -57,6 +59,14 @@ namespace XiaoYaOpt
         private readonly ComboBox _cboJob = new ComboBox();
         private readonly ComboBox _cboSubJob = new ComboBox();
         private readonly NumericUpDown _numSubLv = new NumericUpDown();
+        private readonly ComboBox _cboAccount = new ComboBox();
+        private readonly Button _btnLaunch = new Button();
+        private readonly ComboBox _cboShortcut = new ComboBox();
+        private readonly Button _btnShortcutRead = new Button();
+        private readonly Button _btnShortcutWrite = new Button();
+        private readonly Label _lblShortcutNote = new Label();
+        private readonly ComboBox _cboLanguage = new ComboBox();
+        private const string NoShortcut = "（不綁定）";
         private DualJobDb _dj;
         private SkillIcons _icons;
         private readonly ToolTip _tip = new ToolTip();
@@ -102,7 +112,7 @@ namespace XiaoYaOpt
         private readonly string _baseDir;
         private readonly string _settingsPath;
         private readonly ProfileStore _store;
-        private readonly Dictionary<string, int> _vkByName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, KeyItem> _keyByName = new Dictionary<string, KeyItem>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _assignByTitle = new Dictionary<string, string>();
         private Profile _current;
         private SkillDb _db;
@@ -124,7 +134,7 @@ namespace XiaoYaOpt
             AutoScaleMode = AutoScaleMode.Dpi;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            ClientSize = new Size(640, 622);
+            ClientSize = new Size(640, 682);
             StartPosition = FormStartPosition.CenterScreen;
 
             BuildUi();
@@ -199,7 +209,7 @@ namespace XiaoYaOpt
 
             // ---- 角色設定 ----
             _grpProfile.Text = "角色設定（每個角色的技能與時間）";
-            _grpProfile.SetBounds(12, 182, 616, 356);
+            _grpProfile.SetBounds(12, 182, 616, 416);
             Controls.Add(_grpProfile);
 
             AddLabel(_grpProfile, "編輯", 12, 25);
@@ -241,29 +251,71 @@ namespace XiaoYaOpt
             _tip.SetToolTip(_numSubLv, "副職業等級：只列出這個等級已經學得到的技能與技能等級。0 = 不限");
             _grpProfile.Controls.AddRange(new Control[] { _cboJob, _cboSubJob, _numSubLv });
 
-            AddLabel(_grpProfile, "啟用", 12, 90);
-            AddLabel(_grpProfile, "按鍵", 52, 90);
-            AddLabel(_grpProfile, "技能", 114, 90);
-            AddLabel(_grpProfile, "等級", 284, 90);
-            AddLabel(_grpProfile, "技能時間(毫秒)", 332, 90);
-            AddLabel(_grpProfile, "點滑鼠", 420, 90);
-            AddLabel(_grpProfile, "延遲時間(毫秒)", 482, 90);
+            AddLabel(_grpProfile, "帳號", 12, 91);
+            _cboAccount.DropDownStyle = ComboBoxStyle.DropDown; // 可直接輸入，下拉列出其他角色設定用過的帳號
+            _cboAccount.SetBounds(50, 88, 170, 23);
+            _cboAccount.DropDown += delegate { FillAccountList(); };
+            _tip.SetToolTip(_cboAccount, "這個角色登入用的遊戲帳號（只存在本機的角色設定裡，不存密碼）。");
+            _btnLaunch.Text = "用這個帳號開遊戲";
+            _btnLaunch.SetBounds(228, 86, 140, 27);
+            _btnLaunch.Click += delegate { LaunchGame(); };
+            _tip.SetToolTip(_btnLaunch, "把帳號寫進遊戲的 eco.ini（登入畫面會帶出這個帳號），再開啟遊戲啟動器。\n" +
+                "多開時請等登入畫面出現後，再用下一個帳號開下一個遊戲。");
+            _grpProfile.Controls.AddRange(new Control[] { _cboAccount, _btnLaunch });
+
+            AddLabel(_grpProfile, "語系", 378, 91);
+            _cboLanguage.DropDownStyle = ComboBoxStyle.DropDownList;
+            _cboLanguage.SetBounds(412, 88, 126, 23);
+            _cboLanguage.Items.AddRange(GameLanguage.Choices());
+            _tip.SetToolTip(_cboLanguage, "按「用這個帳號開遊戲」時，先把遊戲語系切成這個（遊戲啟動時讀取）。\n" +
+                "寫入快捷鍵時也會用這個語系的技能名稱。「不變更」= 沿用遊戲目前的語系。\n" +
+                "語系設定是整個遊戲資料夾共用的，所以多開時以各自開啟當下的設定為準。");
+            _grpProfile.Controls.Add(_cboLanguage);
+
+            AddLabel(_grpProfile, "快捷鍵", 8, 121);
+            _cboShortcut.DropDownStyle = ComboBoxStyle.DropDownList;
+            _cboShortcut.SetBounds(50, 118, 170, 23);
+            _cboShortcut.DropDownWidth = 220;
+            _tip.SetToolTip(_cboShortcut, "綁定遊戲裡的一組快捷鍵設定（遊戲資料夾 config\\MACRO00～05.xml）。\n" +
+                "綁定後，按「用這個帳號開遊戲」時會先把技能格寫進這組快捷鍵（只換有選技能的格子，其他按鍵不動），再開遊戲。");
+            _btnShortcutRead.Text = "從巨集匯入技能";
+            _btnShortcutRead.SetBounds(228, 116, 120, 27);
+            _btnShortcutRead.Click += delegate { ImportShortcuts(); };
+            _tip.SetToolTip(_btnShortcutRead, "從這組遊戲巨集的技能快捷鍵（F1～F12、Alt+F 鍵、Ctrl+F 鍵三排）匯入技能，自動填好技能格與時間。\n" +
+                "適合第一次建立角色設定時使用；同一個按鍵的格子會被換掉，技能相同的格子保留原本的時間。");
+            _btnShortcutWrite.Text = "寫入巨集";
+            _btnShortcutWrite.SetBounds(352, 116, 84, 27);
+            _btnShortcutWrite.Click += delegate { WriteShortcutsNow(); };
+            _tip.SetToolTip(_btnShortcutWrite, "把目前技能格的技能寫進這組巨集（只換有選技能的格子，其他按鍵、道具與表情巨集不動）。\n" +
+                "技能名稱用角色設定選的語系（不變更時用遊戲目前的語系）。遊戲要重開才會讀到。");
+            _lblShortcutNote.Text = "開遊戲時也會自動寫入";
+            _lblShortcutNote.SetBounds(442, 121, 160, 20);
+            _lblShortcutNote.ForeColor = Color.DimGray;
+            _grpProfile.Controls.AddRange(new Control[] { _cboShortcut, _btnShortcutRead, _btnShortcutWrite, _lblShortcutNote });
+
+            AddLabel(_grpProfile, "啟用", 12, 150);
+            AddLabel(_grpProfile, "按鍵", 52, 150);
+            AddLabel(_grpProfile, "技能", 132, 150);
+            AddLabel(_grpProfile, "等級", 284, 150);
+            AddLabel(_grpProfile, "技能時間(毫秒)", 332, 150);
+            AddLabel(_grpProfile, "點滑鼠", 420, 150);
+            AddLabel(_grpProfile, "延遲時間(毫秒)", 482, 150);
 
             // 技能格放在可捲動的區塊裡（最多 15 格，畫面顯示約 6 格）
-            _slotPanel.SetBounds(8, 108, 600, 176);
+            _slotPanel.SetBounds(8, 168, 600, 176);
             _slotPanel.AutoScroll = true;
             _grpProfile.Controls.Add(_slotPanel);
 
             KeyItem[] keys = BuildKeyList();
-            foreach (var k in keys) _vkByName[k.Name] = k.Vk;
+            foreach (var k in keys) _keyByName[k.Name] = k;
             for (int i = 0; i < MaxRows; i++)
             {
                 int y = 3 + i * 29, slot = i;
                 _chkEnabled[i] = new CheckBox { Text = (i + 1).ToString() };
                 _chkEnabled[i].SetBounds(4, y, 40, 22);
-                _cboKey[i] = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+                _cboKey[i] = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, MaxDropDownItems = 18 };
                 _cboKey[i].Items.AddRange(keys);
-                _cboKey[i].SetBounds(44, y, 58, 23);
+                _cboKey[i].SetBounds(44, y, 76, 23);
                 _cboSkill[i] = new ComboBox
                 {
                     DropDownStyle = ComboBoxStyle.DropDownList, DropDownWidth = 260, MaxDropDownItems = 16,
@@ -271,7 +323,7 @@ namespace XiaoYaOpt
                 };
                 _cboSkill[i].DrawItem += DrawSkillItem;
                 _cboSkill[i].ContextMenuStrip = _skillMenu;
-                _cboSkill[i].SetBounds(106, y - 1, 166, 26);
+                _cboSkill[i].SetBounds(124, y - 1, 148, 26);
                 _cboSkill[i].SelectedIndexChanged += delegate { OnSkillChanged(slot); };
                 _cboLv[i] = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
                 _cboLv[i].SetBounds(276, y, 44, 23);
@@ -291,12 +343,12 @@ namespace XiaoYaOpt
                 _slotPanel.Controls.AddRange(new Control[] { _chkEnabled[i], _cboKey[i], _cboSkill[i], _cboLv[i], _numInterval[i], _chkMouse[i], _numDelay[i], _btnDel[i] });
             }
             _btnAddSlot.Text = "＋ 新增一格";
-            _btnAddSlot.SetBounds(12, 288, 100, 26);
+            _btnAddSlot.SetBounds(12, 348, 100, 26);
             _btnAddSlot.Click += delegate { AddSlot(); };
-            _lblSlotCount.SetBounds(118, 293, 150, 20);
+            _lblSlotCount.SetBounds(118, 353, 150, 20);
             _lblSlotCount.ForeColor = Color.DimGray;
             _chkPossess.Text = "只顯示憑依時可用的技能";
-            _chkPossess.SetBounds(290, 290, 220, 22);
+            _chkPossess.SetBounds(290, 350, 220, 22);
             _chkPossess.CheckedChanged += delegate { OnPossessFilterChanged(); };
             _tip.SetToolTip(_chkPossess, "憑依時可用的技能在清單右側標示「憑」。這是依技能類型推估的；不準時在技能欄按右鍵即可修正。");
             _grpProfile.Controls.AddRange(new Control[] { _btnAddSlot, _lblSlotCount, _chkPossess });
@@ -319,38 +371,35 @@ namespace XiaoYaOpt
                 miAuto.Checked = state == 0;
                 miAuto.Text = "恢復自動判斷（推估：" + (Possession.Guess(entry) ? "可用" : "不可用") + "）";
             };
-            _lblHint.SetBounds(12, 318, 594, 34);
+            _lblHint.SetBounds(12, 378, 594, 34);
             _lblHint.ForeColor = Color.DimGray;
             _grpProfile.Controls.Add(_lblHint);
 
             // ---- 選項：只留拍照模式；其他固定為原版的做法（背景送出、左鍵點視窗正中央） ----
             _chkCtrlT.Text = "執行時切到拍照模式（Ctrl+T 隱藏 UI）";
-            _chkCtrlT.SetBounds(16, 546, 400, 22);
+            _chkCtrlT.SetBounds(16, 606, 400, 22);
             Controls.Add(_chkCtrlT);
 
             // ---- 下方按鈕 ----
             _btnStart.Text = "開始（Ctrl+F10）";
-            _btnStart.SetBounds(12, 576, 130, 32);
+            _btnStart.SetBounds(12, 636, 130, 32);
             _btnStart.Click += delegate { StartRun(); };
             _btnStop.Text = "停止";
-            _btnStop.SetBounds(150, 576, 80, 32);
+            _btnStop.SetBounds(150, 636, 80, 32);
             _btnStop.Click += delegate { StopRun("已停止"); };
             _btnSave.Text = "儲存設定";
-            _btnSave.SetBounds(238, 576, 90, 32);
+            _btnSave.SetBounds(238, 636, 90, 32);
             _btnSave.Click += delegate { SaveSettings(); _lblStatus.Text = "設定已儲存"; };
-            _lblStatus.SetBounds(338, 574, 290, 44);
+            _lblStatus.SetBounds(338, 634, 290, 44);
             Controls.AddRange(new Control[] { _btnStart, _btnStop, _btnSave, _lblStatus });
         }
 
         private static KeyItem[] BuildKeyList()
         {
+            // 遊戲的技能快捷列只有 F1～F12，分成直接按、Alt + F 鍵、Ctrl + F 鍵三排
             var list = new List<KeyItem>();
-            for (int i = 1; i <= 12; i++) list.Add(new KeyItem { Name = "F" + i, Vk = 0x6F + i });
-            for (int i = 1; i <= 9; i++) list.Add(new KeyItem { Name = i.ToString(), Vk = 0x30 + i });
-            list.Add(new KeyItem { Name = "0", Vk = 0x30 });
-            for (char c = 'A'; c <= 'Z'; c++) list.Add(new KeyItem { Name = c.ToString(), Vk = c });
-            list.Add(new KeyItem { Name = "Space", Vk = 0x20 });
-            list.Add(new KeyItem { Name = "Tab", Vk = 0x09 });
+            foreach (var mod in new[] { Tuple.Create("", 0), Tuple.Create("Alt+", Native.VK_MENU), Tuple.Create("Ctrl+", Native.VK_CONTROL) })
+                for (int i = 1; i <= 12; i++) list.Add(new KeyItem { Name = mod.Item1 + "F" + i, Vk = 0x6F + i, Modifier = mod.Item2 });
             return list.ToArray();
         }
 
@@ -558,6 +607,10 @@ namespace XiaoYaOpt
             SelectJob(_cboSubJob, p.SubJob);
             _numSubLv.Value = Clamp(_numSubLv, p.SubJobLevel);
             _chkPossess.Checked = p.PossessOnly;
+            _cboAccount.Text = p.Account ?? "";
+            _cboLanguage.SelectedItem = _cboLanguage.Items.Cast<GameLanguage.Choice>().FirstOrDefault(c => c.Code == (p.Language ?? ""))
+                ?? _cboLanguage.Items[0];
+            FillShortcutList(p.Shortcut);
             _chkPossess.Enabled = _db != null;
             _cboJob.Enabled = _cboSubJob.Enabled = _db != null;
             _numSubLv.Enabled = _db != null && !string.IsNullOrEmpty(p.SubJob);
@@ -585,6 +638,10 @@ namespace XiaoYaOpt
                 : !_dbHasGameNames
                 ? "找不到遊戲資料夾，技能名稱先顯示英文：請先開啟遊戲再重新開啟小雅（選副職業時也可以直接指定遊戲資料夾）。"
                 : "選好職業後，在「技能」欄挑選技能與等級，技能時間和延遲時間會自動帶入（仍可手動修改）。";
+            var badKeys = p.Slots.Select((d, i) => new { d, i }).Where(x => !_keyByName.ContainsKey(x.d.KeyName ?? "")).ToList();
+            if (badKeys.Count > 0)
+                _lblHint.Text = "第 " + string.Join("、", badKeys.Select(x => (x.i + 1).ToString())) + " 格的按鍵（" +
+                    string.Join("、", badKeys.Select(x => x.d.KeyName).Distinct()) + "）遊戲快捷列沒有，不會施放：請改選 F1～F12（可加 Alt／Ctrl）。";
             _loadingEditor = false;
         }
 
@@ -618,11 +675,18 @@ namespace XiaoYaOpt
 
         private void EditorToProfile(Profile p)
         {
+            p.Account = _cboAccount.Text.Trim();
+            var lang = _cboLanguage.SelectedItem as GameLanguage.Choice;
+            p.Language = lang != null ? lang.Code : "";
+            var chosenSet = _cboShortcut.SelectedItem as ShortcutSet;
+            if (chosenSet != null) p.Shortcut = chosenSet.Name;
+            else if (Convert.ToString(_cboShortcut.SelectedItem) == NoShortcut) p.Shortcut = "";
+            // 其他情況（找不到遊戲資料夾、清單是空的）保留原本的綁定
             for (int i = 0; i < p.Slots.Count; i++)
             {
                 var d = p.Slots[i];
                 d.Enabled = _chkEnabled[i].Checked;
-                d.KeyName = _cboKey[i].SelectedItem != null ? _cboKey[i].SelectedItem.ToString() : "F" + (i + 1);
+                if (_cboKey[i].SelectedItem != null) d.KeyName = _cboKey[i].SelectedItem.ToString(); // 沒選（舊設定的按鍵已不支援）時保留原值，該格不會施放
                 d.IntervalMs = (int)_numInterval[i].Value;
                 d.Mouse = _chkMouse[i].Checked;
                 d.DelayMs = (int)_numDelay[i].Value;
@@ -932,35 +996,279 @@ namespace XiaoYaOpt
             return null;
         }
 
+        /// <summary>
+        /// 確認已知道遊戲資料夾：先從正在執行的遊戲找，找不到時若 why 不是 null 就請使用者指定（why 是對話框開頭的說明）。
+        /// </summary>
+        private bool EnsureGameDir(string why)
+        {
+            if (DualJobDb.LooksLikeGameDir(_gameDir)) return true;
+            string detected = DetectGameDir();
+            if (detected != null)
+            {
+                _gameDir = detected;
+                if (_current != null) SaveSettings(); // 啟動載入中不存檔，避免寫入不完整的設定
+                return true;
+            }
+            if (why == null) return false;
+            using (var dlg = new FolderBrowserDialog { Description = why + "請選擇遊戲資料夾（裡面有 eco.exe 與 data 資料夾）" })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return false;
+                if (!DualJobDb.LooksLikeGameDir(dlg.SelectedPath))
+                {
+                    MessageBox.Show(this, "這個資料夾裡找不到 data\\xls\\table.hed，請確認是遊戲安裝資料夾。", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return false;
+                }
+                _gameDir = dlg.SelectedPath;
+                if (_current != null) SaveSettings();
+            }
+            return true;
+        }
+
+        /// <summary>下拉列出所有角色設定用過的帳號與 eco.ini 目前記住的帳號。</summary>
+        private void FillAccountList()
+        {
+            string text = _cboAccount.Text;
+            var ids = _store.All.Select(p => p.Account).ToList();
+            if (DualJobDb.LooksLikeGameDir(_gameDir))
+            {
+                try { ids.Add(GameLogin.ReadLoginId(_gameDir)); } catch (Exception) { /* 讀不到就不列 */ }
+            }
+            _cboAccount.Items.Clear();
+            foreach (string id in ids.Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                _cboAccount.Items.Add(id);
+            _cboAccount.Text = text;
+        }
+
+        /// <summary>列出遊戲的快捷鍵設定並選取 bound（只用已知的遊戲資料夾，不在這裡偵測或詢問）。</summary>
+        private void FillShortcutList(string bound)
+        {
+            _cboShortcut.Items.Clear();
+            _cboShortcut.Items.Add(NoShortcut);
+            object select = NoShortcut;
+            if (DualJobDb.LooksLikeGameDir(_gameDir))
+            {
+                foreach (var set in GameShortcuts.LoadAll(_gameDir))
+                {
+                    _cboShortcut.Items.Add(set);
+                    if (select == (object)NoShortcut && !string.IsNullOrEmpty(bound) && string.Equals(set.Name, bound, StringComparison.Ordinal))
+                        select = set;
+                }
+            }
+            if (!string.IsNullOrEmpty(bound) && select == (object)NoShortcut)
+            {
+                // 綁定的設定現在找不到（遊戲資料夾未知或在遊戲裡改了名稱）：保留綁定，顯示出來讓使用者知道
+                select = bound + "（找不到）";
+                _cboShortcut.Items.Add(select);
+            }
+            _cboShortcut.SelectedItem = select;
+            bool ready = _cboShortcut.Items.Count > 1;
+            _btnShortcutRead.Enabled = _btnShortcutWrite.Enabled = ready;
+        }
+
+        /// <summary>目前選的快捷鍵設定（重新從檔案讀，取得最新內容）；沒有選或讀不到時回傳 null 並說明原因。</summary>
+        private ShortcutSet ChosenShortcutSet(out string error)
+        {
+            error = null;
+            var set = _cboShortcut.SelectedItem as ShortcutSet;
+            if (set == null)
+            {
+                error = _cboShortcut.SelectedItem == null || Convert.ToString(_cboShortcut.SelectedItem) == NoShortcut
+                    ? "請先在「快捷鍵」選擇要綁定的遊戲快捷鍵設定。"
+                    : "找不到綁定的快捷鍵設定「" + _current.Shortcut + "」（可能在遊戲裡改了名稱），請重新選擇。";
+                return null;
+            }
+            try { return GameShortcuts.Load(set.File); }
+            catch (Exception ex) { error = "讀取 " + Path.GetFileName(set.File) + " 失敗：" + ex.Message; return null; }
+        }
+
+        /// <summary>把遊戲快捷鍵三排（F 鍵、Alt+F 鍵、Ctrl+F 鍵）的技能讀進技能格。</summary>
+        private void ImportShortcuts()
+        {
+            string error;
+            var set = ChosenShortcutSet(out error);
+            if (set == null) { MessageBox.Show(this, error, Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (_db == null) { MessageBox.Show(this, "沒有載入技能表，無法對應技能。", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            EditorToProfile(_current);
+
+            // 快捷鍵可能是在其他語系下存的（例如日文名稱）：預設語系查不到時，用各語系技能檔的「名稱 → ID」再查
+            Dictionary<string, uint> otherNames = null;
+            Func<string, int, SkillInfo> find = (name, lv) =>
+            {
+                SkillInfo hit = _db.Find(name, lv);
+                if (hit != null) return hit;
+                if (otherNames == null)
+                {
+                    otherNames = new Dictionary<string, uint>();
+                    foreach (var c in GameLanguage.Choices().Where(c => c.Code.Length > 0 && c.Code != GameLanguage.Default))
+                        foreach (var n in GameSkillNames.Load(_gameDir, c.Code))
+                            if (!otherNames.ContainsKey(n.Value)) otherNames[n.Value] = n.Key;
+                }
+                uint id; SkillEntry e; SkillInfo byLv;
+                return otherNames.TryGetValue(name, out id) && (e = _db.FindById(id)) != null && e.Levels.TryGetValue(lv, out byLv) ? byLv : null;
+            };
+
+            int changed = 0, same = 0;
+            var unknown = new List<string>();
+            var full = new List<string>();
+            foreach (var kv in set.Codes.OrderBy(x => GameShortcuts.KeyOrder(x.Key)))
+            {
+                string name; int lv;
+                if (!GameShortcuts.TryParseUseSkill(kv.Value, out name, out lv)) continue; // 道具、表情等其他指令不處理
+                SkillInfo info = find(name, lv);
+                if (info == null || string.IsNullOrEmpty(info.EnName)) { unknown.Add(kv.Key + " " + name); continue; }
+
+                var slot = _current.Slots.FirstOrDefault(s => string.Equals(s.KeyName, kv.Key, StringComparison.OrdinalIgnoreCase));
+                if (slot != null && SkillDbKeyEquals(slot.SkillName, info.EnName) && slot.SkillLevel == lv) { same++; continue; } // 已經一樣，保留自訂的時間
+                if (slot == null)
+                {
+                    slot = _current.AddSlot();
+                    if (slot == null) { full.Add(kv.Key); continue; }
+                    slot.KeyName = kv.Key;
+                }
+                slot.SkillName = info.EnName;
+                slot.SkillLevel = lv;
+                slot.Mouse = false;
+                slot.Enabled = TimingAdvisor.Apply(slot, _db);
+                changed++;
+            }
+            ProfileToEditor(_current);
+
+            var msg = new System.Text.StringBuilder(string.Format("已從巨集「{0}」匯入技能：更新 {1} 格，{2} 格原本就一樣。", set.Name, changed, same));
+            if (unknown.Count > 0) msg.Append("\n技能表對應不到（請手動設定）：").Append(string.Join("、", unknown));
+            if (full.Count > 0) msg.Append("\n技能格已滿 ").Append(Profile.MaxSlots).Append(" 格，沒有放進：").Append(string.Join("、", full));
+            if (changed > 0) msg.Append("\n\n時間已依技能表帶入；時間欄變黃色的格子沒有自動啟用，請確認後再勾選。需要點擊的技能請自己勾「點擊」。");
+            _lblHint.Text = string.Format("已從巨集「{0}」匯入 {1} 格技能。", set.Name, changed);
+            MessageBox.Show(this, msg.ToString(), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private static bool SkillDbKeyEquals(string a, string b)
+        {
+            return string.Equals((a ?? "").Trim(), (b ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>「寫入巨集」按鈕：把目前的技能格寫進角色設定選擇的巨集。</summary>
+        private void WriteShortcutsNow()
+        {
+            EditorToProfile(_current);
+            string summary = ExportShortcuts(false);
+            if (summary == null) return;
+            SaveSettings(); // 綁定的巨集一併存進角色設定
+            _lblStatus.Text = summary;
+        }
+
+        /// <summary>
+        /// 把技能格寫進綁定的遊戲快捷鍵（只換有選技能的格子，其他按鍵不動）。成功時回傳摘要。
+        /// launching（開遊戲前自動寫入）：失敗時詢問要不要照樣開遊戲，要的話回傳說明、不要回傳 null。
+        /// 否則（按「寫入巨集」）：結果用訊息視窗說明，失敗回傳 null。
+        /// </summary>
+        private string ExportShortcuts(bool launching)
+        {
+            string error;
+            var set = ChosenShortcutSet(out error);
+            if (set == null) return ExportFailed(error, launching);
+            if (_db == null) return ExportFailed("沒有載入技能表，無法寫入遊戲快捷鍵。", launching);
+
+            // 快捷鍵裡的技能名稱要和遊戲啟動時的語系一致：有指定語系就用它，否則沿用遊戲目前的語系
+            string lang = !string.IsNullOrEmpty(_current.Language) ? _current.Language : SafeCurrentLanguage();
+            var names = GameSkillNames.Load(_gameDir, lang);
+            if (names.Count == 0)
+                return ExportFailed("讀不到遊戲（" + GameLanguage.LabelOf(lang) + "）的技能名稱檔，無法寫入遊戲快捷鍵。", launching);
+
+            var updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var notKey = new List<string>();
+            var unknown = new List<string>();
+            foreach (var d in _current.Slots)
+            {
+                if (string.IsNullOrEmpty(d.SkillName)) continue; // 手動設定的格子（道具等）不動遊戲那邊
+                if (!GameShortcuts.IsShortcutKey(d.KeyName)) { notKey.Add(d.KeyName); continue; }
+                SkillInfo info = _db.Find(d.SkillName, d.SkillLevel);
+                string gameName;
+                if (info == null || !names.TryGetValue(info.Id, out gameName)) { unknown.Add(d.KeyName + " " + d.SkillName); continue; }
+                updates[d.KeyName] = GameShortcuts.UseSkillCommand(gameName, d.SkillLevel);
+            }
+            try { GameShortcuts.Write(set.File, updates); }
+            catch (Exception ex) { return ExportFailed("寫入 " + Path.GetFileName(set.File) + " 失敗：" + ex.Message, launching); }
+
+            string summary = string.Format("已寫入巨集「{0}」{1} 格", set.Name, updates.Count);
+            var skipped = notKey.Concat(unknown).ToList();
+            if (skipped.Count > 0)
+            {
+                summary += "，" + skipped.Count + " 格沒寫入";
+                _lblHint.Text = "寫入巨集時略過：" + string.Join("、", skipped) +
+                    "（按鍵不是 F1～F12，或找不到遊戲裡的技能名稱）。";
+            }
+            if (!launching)
+            {
+                var msg = new System.Text.StringBuilder(summary + "（技能名稱：" + GameLanguage.LabelOf(lang) + "）。");
+                if (notKey.Count > 0) msg.Append("\n\n按鍵不是 F1～F12，沒寫入：").Append(string.Join("、", notKey.Distinct()));
+                if (unknown.Count > 0) msg.Append("\n\n找不到遊戲裡的技能名稱，沒寫入：").Append(string.Join("、", unknown));
+                if (System.Diagnostics.Process.GetProcessesByName("eco").Length > 0)
+                    msg.Append("\n\n遊戲正在執行：已開著的遊戲要重開才會讀到；如果它正在用這組巨集，關閉時會把它記得的快捷鍵寫回，蓋掉這次寫入。");
+                MessageBox.Show(this, msg.ToString(), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            return summary;
+        }
+
+        private string SafeCurrentLanguage()
+        {
+            try { return GameLanguage.Read(_gameDir); }
+            catch (Exception) { return GameLanguage.Default; }
+        }
+
+        private string ExportFailed(string error, bool launching)
+        {
+            if (!launching)
+            {
+                MessageBox.Show(this, "沒有寫入巨集：" + error, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return null;
+            }
+            return MessageBox.Show(this, "快捷鍵沒有寫入：" + error + "\n\n還是要開遊戲嗎？", Text,
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes ? "快捷鍵未寫入" : null;
+        }
+
+        /// <summary>把這個角色設定的帳號寫進 eco.ini（有綁定快捷鍵時一併寫入），再開啟遊戲啟動器。</summary>
+        private void LaunchGame()
+        {
+            string id = _cboAccount.Text.Trim();
+            if (id.Length == 0)
+            {
+                MessageBox.Show(this, "請先在「帳號」欄填入這個角色登入用的帳號。", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                _cboAccount.Focus();
+                return;
+            }
+            if (!EnsureGameDir("要開啟遊戲啟動器。")) return;
+            try
+            {
+                string extra = "";
+                GameLogin.WriteLoginId(_gameDir, id);
+                SaveSettings(); // 順便把帳號、語系與快捷鍵綁定存進角色設定
+                if (!string.IsNullOrEmpty(_current.Language))
+                {
+                    GameLanguage.Write(_gameDir, _current.Language);
+                    extra += "，語系 " + GameLanguage.LabelOf(_current.Language);
+                }
+                if (!string.IsNullOrEmpty(_current.Shortcut))
+                {
+                    if (!(_cboShortcut.SelectedItem is ShortcutSet)) FillShortcutList(_current.Shortcut); // 遊戲資料夾可能是剛剛才找到
+                    string result = ExportShortcuts(true);
+                    if (result == null) return; // 寫入失敗且使用者選擇不開遊戲
+                    extra += "，" + result;
+                }
+                GameLogin.StartLauncher(_gameDir);
+                _lblStatus.Text = "已用帳號 " + id + " 開啟遊戲啟動器" + extra;
+            }
+            catch (System.ComponentModel.Win32Exception) { _lblStatus.Text = "已取消開啟遊戲啟動器"; } // UAC 按了取消
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "開啟遊戲失敗：" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
         /// <summary>載入遊戲裡的副職業表；需要遊戲資料夾，必要時詢問使用者。</summary>
         private bool EnsureDualJobData(bool prompt)
         {
             if (_dj != null) return true;
-            if (!DualJobDb.LooksLikeGameDir(_gameDir))
-            {
-                // 先從正在執行的遊戲找出安裝資料夾，找不到才詢問使用者。
-                string detected = DetectGameDir();
-                if (detected != null)
-                {
-                    _gameDir = detected;
-                    if (_current != null) SaveSettings(); // 啟動載入中不存檔，避免寫入不完整的設定
-                }
-            }
-            if (!DualJobDb.LooksLikeGameDir(_gameDir))
-            {
-                if (!prompt) return false;
-                using (var dlg = new FolderBrowserDialog { Description = "副職業的可用技能要從遊戲資料讀取。請選擇遊戲資料夾（裡面有 eco.exe 與 data 資料夾）" })
-                {
-                    if (dlg.ShowDialog(this) != DialogResult.OK) return false;
-                    if (!DualJobDb.LooksLikeGameDir(dlg.SelectedPath))
-                    {
-                        MessageBox.Show(this, "這個資料夾裡找不到 data\\xls\\table.hed，請確認是遊戲安裝資料夾。", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        return false;
-                    }
-                    _gameDir = dlg.SelectedPath;
-                    if (_current != null) SaveSettings();
-                }
-            }
+            if (!EnsureGameDir(prompt ? "副職業的可用技能要從遊戲資料讀取。" : null)) return false;
             LoadIcons();
             // 遊戲資料夾是現在才找到的：重新載入技能表，讓技能名稱改用遊戲裡的名稱
             if (_db != null && !_dbHasGameNames) LoadSkillDb();
@@ -1103,12 +1411,13 @@ namespace XiaoYaOpt
             for (int i = 0; i < p.Slots.Count; i++)
             {
                 var d = p.Slots[i];
-                int vk;
-                bool known = _vkByName.TryGetValue(d.KeyName ?? "", out vk);
+                KeyItem key;
+                bool known = _keyByName.TryGetValue(d.KeyName ?? "", out key);
                 result[i] = new SlotConfig
                 {
                     Enabled = d.Enabled && known,
-                    VirtualKey = vk,
+                    VirtualKey = known ? key.Vk : 0,
+                    Modifier = known ? key.Modifier : 0,
                     IntervalMs = d.IntervalMs,
                     Mouse = d.Mouse,
                     DelayMs = d.DelayMs
@@ -1239,7 +1548,7 @@ namespace XiaoYaOpt
                     return;
                 }
             }
-            combo.SelectedIndex = 0;
+            combo.SelectedIndex = -1; // 舊版的數字鍵、英文鍵等已不支援：留空讓使用者重選
         }
 
         private static decimal Clamp(NumericUpDown n, int v)

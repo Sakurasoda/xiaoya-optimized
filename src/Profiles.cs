@@ -36,6 +36,12 @@ namespace XiaoYaOpt
         public int SubJobLevel;
         /// <summary>技能清單只顯示憑依時可用的技能。</summary>
         public bool PossessOnly;
+        /// <summary>這個角色登入用的遊戲帳號（只存帳號，不存密碼）；空字串表示沒有綁定。</summary>
+        public string Account = "";
+        /// <summary>綁定的遊戲快捷鍵設定名稱（config\MACROnn.xml 的 &lt;Name&gt;）；空字串表示沒有綁定。</summary>
+        public string Shortcut = "";
+        /// <summary>開遊戲時切換的遊戲語系代碼（en／jp／id）；空字串表示不變更。</summary>
+        public string Language = "";
         /// <summary>技能格（1～15 格，可自行增減）。</summary>
         public List<SlotData> Slots = new List<SlotData>();
 
@@ -49,7 +55,7 @@ namespace XiaoYaOpt
 
         public Profile Clone(string newName)
         {
-            var p = new Profile(newName, 0) { Job = Job, SubJob = SubJob, SubJobLevel = SubJobLevel, PossessOnly = PossessOnly };
+            var p = new Profile(newName, 0) { Job = Job, SubJob = SubJob, SubJobLevel = SubJobLevel, PossessOnly = PossessOnly, Account = Account, Shortcut = Shortcut, Language = Language };
             foreach (var d in Slots) p.Slots.Add(d.Clone());
             return p;
         }
@@ -59,9 +65,8 @@ namespace XiaoYaOpt
         {
             if (Slots.Count >= MaxSlots) return null;
             var used = new HashSet<string>(Slots.Select(s => s.KeyName), StringComparer.OrdinalIgnoreCase);
-            // 依序找還沒用過的鍵：F1～F12，用完再用數字鍵 1～9、0
-            var order = Enumerable.Range(1, 12).Select(f => "F" + f)
-                .Concat(new[] { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" });
+            // 依序找還沒用過的鍵：F1～F12，用完再用 Alt+F1～F12、Ctrl+F1～F12（遊戲快捷列的三排）
+            var order = new[] { "", "Alt+", "Ctrl+" }.SelectMany(m => Enumerable.Range(1, 12).Select(f => m + "F" + f));
             string key = order.FirstOrDefault(k => !used.Contains(k)) ?? "F1";
             var d = new SlotData { KeyName = key };
             Slots.Add(d);
@@ -104,6 +109,9 @@ namespace XiaoYaOpt
                         p.SubJob = Jobs.SystemOfJob(p.SubJob); // 舊版存的是單一職業代號，轉成所屬體系
                     p.SubJobLevel = s.GetInt("subJobLevel", 0);
                     p.PossessOnly = s.GetBool("possessOnly", false);
+                    p.Account = s.Get("account", "");
+                    p.Shortcut = s.Get("shortcut", "");
+                    p.Language = s.Get("language", "");
                     // 舊版沒有 slotCount，固定 6 格
                     int count = Math.Max(Profile.MinSlots, Math.Min(Profile.MaxSlots, s.GetInt("slotCount", Profile.DefaultSlots)));
                     p.Slots.Clear();
@@ -136,6 +144,9 @@ namespace XiaoYaOpt
             s.Set("subJob", p.SubJob ?? "");
             s.Set("subJobLevel", p.SubJobLevel);
             s.Set("possessOnly", p.PossessOnly);
+            s.Set("account", p.Account ?? "");
+            s.Set("shortcut", p.Shortcut ?? "");
+            s.Set("language", p.Language ?? "");
             s.Set("slotCount", p.Slots.Count);
             for (int i = 0; i < p.Slots.Count; i++)
             {
