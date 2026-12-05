@@ -261,7 +261,7 @@ namespace XiaoYaOpt
             _cboCharSlot.DropDownWidth = 80;
             _cboCharSlot.Items.AddRange(new object[] { "不指定", "第 1 個", "第 2 個", "第 3 個", "第 4 個" });
             _tip.SetToolTip(_cboCharSlot, "這個角色在選角畫面的第幾個。\n" +
-                "按「用這個帳號開遊戲」時，會讓這個角色使用下面綁定的巨集（寫入 eco.ini 的 MacroName1～4）。");
+                "按「用這個帳號開遊戲」時，選角畫面會直接選在這個角色，並讓它使用下面綁定的巨集（寫入 eco.ini 的 Slot 與 MacroName1～4）。");
             _grpProfile.Controls.Add(_cboCharSlot);
 
             AddLabel(_grpProfile, "帳號", 12, 91);

@@ -355,6 +355,12 @@ namespace XiaoYaOpt
                         extra += "，第 " + _current.CharSlot + " 個角色使用此巨集";
                     }
                 }
+                // 選角畫面直接選在這個角色（不管有沒有綁定巨集）
+                if (_current.CharSlot >= 1)
+                {
+                    GameLogin.WriteSelectedCharacter(_gameDir, _current.CharSlot);
+                    extra += "，選角預設第 " + _current.CharSlot + " 個";
+                }
                 GameLogin.StartLauncher(_gameDir);
                 _lblStatus.Text = "已用帳號 " + id + " 開啟遊戲啟動器" + extra;
             }

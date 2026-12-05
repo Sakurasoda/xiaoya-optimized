@@ -58,6 +58,16 @@ namespace XiaoYaOpt
             UpdateIni(gameDir, lines => SetKey(lines, "Env", "MacroName" + slot, macroName));
         }
 
+        /// <summary>
+        /// 選角畫面一開始選在第 slot 個角色（1～4）：eco.ini [Login] Slot=（0 起算，記錄上次選的角色）。
+        /// 已實測：Slot=1 時選角畫面停在第 2 個角色。
+        /// </summary>
+        public static void WriteSelectedCharacter(string gameDir, int slot)
+        {
+            if (slot < 1 || slot > 4) throw new ArgumentOutOfRangeException("slot");
+            UpdateIni(gameDir, lines => SetKey(lines, "Login", "Slot", (slot - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
         /// <summary>開啟遊戲啟動器（和直接點兩下一樣，需要系統管理員權限時會跳出 UAC）。</summary>
         public static void StartLauncher(string gameDir)
         {
