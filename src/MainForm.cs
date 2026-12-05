@@ -277,16 +277,24 @@ namespace XiaoYaOpt
             _cboLanguage.SetBounds(412, 88, 126, 23);
             _cboLanguage.Items.AddRange(GameLanguage.Choices());
             _tip.SetToolTip(_cboLanguage, "按「用這個帳號開遊戲」時，先把遊戲語系切成這個（遊戲啟動時讀取）。\n" +
-                "寫入快捷鍵時也會用這個語系的技能名稱。「不變更」= 沿用遊戲目前的語系。\n" +
+                "寫入巨集時也會用這個語系的技能名稱。「不變更」= 沿用遊戲目前的語系。\n" +
                 "語系設定是整個遊戲資料夾共用的，所以多開時以各自開啟當下的設定為準。");
             _grpProfile.Controls.Add(_cboLanguage);
 
-            AddLabel(_grpProfile, "快捷鍵", 8, 121);
+            AddLabel(_grpProfile, "巨集", 12, 121);
             _cboShortcut.DropDownStyle = ComboBoxStyle.DropDownList;
             _cboShortcut.SetBounds(50, 118, 170, 23);
             _cboShortcut.DropDownWidth = 220;
-            _tip.SetToolTip(_cboShortcut, "綁定遊戲裡的一組快捷鍵設定（遊戲資料夾 config\\MACRO00～05.xml）。\n" +
-                "綁定後，按「用這個帳號開遊戲」時會先把技能格寫進這組快捷鍵（只換有選技能的格子，其他按鍵不動），再開遊戲。");
+            // 每次點開都重新讀 config\，遊戲裡新增或改名的巨集馬上看得到；保留目前的選擇
+            _cboShortcut.DropDown += delegate
+            {
+                var sel = _cboShortcut.SelectedItem;
+                string keep = sel is ShortcutSet ? ((ShortcutSet)sel).Name
+                    : Convert.ToString(sel) == NoShortcut ? "" : (_current != null ? _current.Shortcut : "");
+                FillShortcutList(keep);
+            };
+            _tip.SetToolTip(_cboShortcut, "綁定遊戲裡的一組巨集（下拉顯示巨集名稱，檔案是遊戲資料夾的 config\\MACROnn.xml）。\n" +
+                "綁定後，按「用這個帳號開遊戲」時會先把技能格寫進這組巨集的技能快捷鍵（只換有選技能的格子，其他按鍵不動），再開遊戲。");
             _btnShortcutRead.Text = "從巨集匯入技能";
             _btnShortcutRead.SetBounds(228, 116, 120, 27);
             _btnShortcutRead.Click += delegate { ImportShortcuts(); };
@@ -1110,8 +1118,8 @@ namespace XiaoYaOpt
             if (set == null)
             {
                 error = _cboShortcut.SelectedItem == null || Convert.ToString(_cboShortcut.SelectedItem) == NoShortcut
-                    ? "請先在「快捷鍵」選擇要綁定的遊戲快捷鍵設定。"
-                    : "找不到綁定的快捷鍵設定「" + _current.Shortcut + "」（可能在遊戲裡改了名稱），請重新選擇。";
+                    ? "請先在「巨集」選擇要綁定的遊戲巨集。"
+                    : "找不到綁定的巨集「" + _current.Shortcut + "」（可能在遊戲裡改了名稱或被清掉），請重新選擇。";
                 return null;
             }
             try { return GameShortcuts.Load(set.File); }
@@ -1203,13 +1211,13 @@ namespace XiaoYaOpt
             string error;
             var set = ChosenShortcutSet(out error);
             if (set == null) return ExportFailed(error, launching);
-            if (_db == null) return ExportFailed("沒有載入技能表，無法寫入遊戲快捷鍵。", launching);
+            if (_db == null) return ExportFailed("沒有載入技能表，無法寫入遊戲巨集。", launching);
 
             // 快捷鍵裡的技能名稱要和遊戲啟動時的語系一致：有指定語系就用它，否則沿用遊戲目前的語系
             string lang = !string.IsNullOrEmpty(_current.Language) ? _current.Language : SafeCurrentLanguage();
             var names = GameSkillNames.Load(_gameDir, lang);
             if (names.Count == 0)
-                return ExportFailed("讀不到遊戲（" + GameLanguage.LabelOf(lang) + "）的技能名稱檔，無法寫入遊戲快捷鍵。", launching);
+                return ExportFailed("讀不到遊戲（" + GameLanguage.LabelOf(lang) + "）的技能名稱檔，無法寫入遊戲巨集。", launching);
 
             var updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var notKey = new List<string>();
@@ -1259,8 +1267,8 @@ namespace XiaoYaOpt
                 MessageBox.Show(this, "沒有寫入巨集：" + error, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return null;
             }
-            return MessageBox.Show(this, "快捷鍵沒有寫入：" + error + "\n\n還是要開遊戲嗎？", Text,
-                MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes ? "快捷鍵未寫入" : null;
+            return MessageBox.Show(this, "巨集沒有寫入：" + error + "\n\n還是要開遊戲嗎？", Text,
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes ? "巨集未寫入" : null;
         }
 
         /// <summary>把這個角色設定的帳號寫進 eco.ini（有綁定快捷鍵時一併寫入），再開啟遊戲啟動器。</summary>
@@ -1278,7 +1286,7 @@ namespace XiaoYaOpt
             {
                 string extra = "";
                 GameLogin.WriteLoginId(_gameDir, id);
-                SaveSettings(); // 順便把帳號、語系與快捷鍵綁定存進角色設定
+                SaveSettings(); // 順便把帳號、語系與巨集綁定存進角色設定
                 if (!string.IsNullOrEmpty(_current.Language))
                 {
                     GameLanguage.Write(_gameDir, _current.Language);
