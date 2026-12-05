@@ -300,17 +300,17 @@ namespace XiaoYaOpt
             _btnShortcutRead.Click += delegate { ImportShortcuts(); };
             _tip.SetToolTip(_btnShortcutRead, "從這組遊戲巨集的技能快捷鍵（F1～F12、Alt+F 鍵、Ctrl+F 鍵三排）匯入技能，自動填好技能格與時間。\n" +
                 "適合第一次建立角色設定時使用；同一個按鍵的格子會被換掉，技能相同的格子保留原本的時間。");
-            _btnShortcutWrite.Text = "寫入巨集";
-            _btnShortcutWrite.SetBounds(352, 116, 84, 27);
+            _btnShortcutWrite.Text = "技能寫入巨集";
+            _btnShortcutWrite.SetBounds(352, 116, 106, 27);
             _btnShortcutWrite.Click += delegate { WriteShortcutsNow(); };
             _tip.SetToolTip(_btnShortcutWrite, "把目前技能格的技能寫進這組巨集（只換有選技能的格子，其他按鍵、道具與表情巨集不動）。\n" +
                 "技能名稱用角色設定選的語系（不變更時用遊戲目前的語系）。遊戲要重開才會讀到。\n" +
                 "按「用這個帳號開遊戲」時也會自動寫入，不用另外按。");
             _btnMacroNew.Text = "新增巨集";
-            _btnMacroNew.SetBounds(440, 116, 84, 27);
+            _btnMacroNew.SetBounds(462, 116, 84, 27);
             _btnMacroNew.Click += delegate { NewMacro(); };
             _tip.SetToolTip(_btnMacroNew, "在遊戲的 config 資料夾新增一組空白巨集（表情巨集照遊戲預設），並綁定到這個角色設定。\n" +
-                "官方更新把巨集清掉時，可以用它重建；技能會在「寫入巨集」或開遊戲時寫進去。\n" +
+                "官方更新把巨集清掉時，可以用它重建；技能會在「技能寫入巨集」或開遊戲時寫進去。\n" +
                 "新巨集要在遊戲裡指定給角色才會使用。");
             _grpProfile.Controls.AddRange(new Control[] { _cboShortcut, _btnShortcutRead, _btnShortcutWrite, _btnMacroNew });
 
@@ -1231,7 +1231,7 @@ namespace XiaoYaOpt
                 SaveSettings();
                 _lblStatus.Text = "已新增巨集「" + set.Name + "」並綁定";
                 string msg = "已新增巨集「" + set.Name + "」（" + Path.GetFileName(set.File) + "），並綁定到角色設定「" + _current.Name + "」。\n\n" +
-                    "技能快捷鍵目前是空的：按「寫入巨集」或「用這個帳號開遊戲」時會把技能格寫進去。\n" +
+                    "技能快捷鍵目前是空的：按「技能寫入巨集」或「用這個帳號開遊戲」時會把技能格寫進去。\n" +
                     "新巨集要在遊戲裡指定給角色才會使用。";
                 if (System.Diagnostics.Process.GetProcessesByName("eco").Length > 0)
                     msg += "\n\n遊戲正在執行：已開著的遊戲可能要重開才看得到這組巨集。";
@@ -1243,7 +1243,7 @@ namespace XiaoYaOpt
             }
         }
 
-        /// <summary>「寫入巨集」按鈕：把目前的技能格寫進角色設定選擇的巨集。</summary>
+        /// <summary>「技能寫入巨集」按鈕：把目前的技能格寫進角色設定選擇的巨集。</summary>
         private void WriteShortcutsNow()
         {
             EditorToProfile(_current);
@@ -1256,7 +1256,7 @@ namespace XiaoYaOpt
         /// <summary>
         /// 把技能格寫進綁定的遊戲快捷鍵（只換有選技能的格子，其他按鍵不動）。成功時回傳摘要。
         /// launching（開遊戲前自動寫入）：失敗時詢問要不要照樣開遊戲，要的話回傳說明、不要回傳 null。
-        /// 否則（按「寫入巨集」）：結果用訊息視窗說明，失敗回傳 null。
+        /// 否則（按「技能寫入巨集」）：結果用訊息視窗說明，失敗回傳 null。
         /// </summary>
         private string ExportShortcuts(bool launching)
         {
@@ -1300,7 +1300,7 @@ namespace XiaoYaOpt
             try { GameShortcuts.Write(set.File, updates); }
             catch (Exception ex) { return ExportFailed("寫入 " + Path.GetFileName(set.File) + " 失敗：" + ex.Message, launching); }
 
-            string summary = string.Format("已寫入巨集「{0}」{1} 格", set.Name, updates.Count);
+            string summary = string.Format("已將 {1} 格技能寫入巨集「{0}」", set.Name, updates.Count);
             var skipped = notKey.Concat(unknown).ToList();
             if (skipped.Count > 0)
             {
