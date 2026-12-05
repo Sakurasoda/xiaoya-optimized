@@ -39,6 +39,20 @@ namespace XiaoYaOpt
             File.WriteAllText(path, string.Join("\r\n", lines), enc);
         }
 
+        /// <summary>
+        /// 指定第 slot 個角色（1～4，選角畫面的順序）使用的巨集：eco.ini [Env] MacroName&lt;slot&gt;=巨集名稱。
+        /// 遊戲啟動時讀取（已實測：改 MacroName2 後第 2 個角色登入就用那組巨集）。
+        /// </summary>
+        public static void WriteCharacterMacro(string gameDir, int slot, string macroName)
+        {
+            if (slot < 1 || slot > 4) throw new ArgumentOutOfRangeException("slot");
+            string path = IniPath(gameDir);
+            Encoding enc = Encoding.Unicode;
+            var lines = File.Exists(path) ? ReadLines(path, out enc) : new List<string>();
+            SetKey(lines, "Env", "MacroName" + slot, macroName);
+            File.WriteAllText(path, string.Join("\r\n", lines), enc);
+        }
+
         /// <summary>開啟遊戲啟動器（和直接點兩下一樣，需要系統管理員權限時會跳出 UAC）。</summary>
         public static void StartLauncher(string gameDir)
         {

@@ -42,6 +42,8 @@ namespace XiaoYaOpt
         public string Shortcut = "";
         /// <summary>開遊戲時切換的遊戲語系代碼（en／jp／id）；空字串表示不變更。</summary>
         public string Language = "";
+        /// <summary>這個角色在選角畫面的第幾個（1～4）；開遊戲時把綁定的巨集指定給它。0 表示不指定。</summary>
+        public int CharSlot;
         /// <summary>技能格（1～15 格，可自行增減）。</summary>
         public List<SlotData> Slots = new List<SlotData>();
 
@@ -55,7 +57,7 @@ namespace XiaoYaOpt
 
         public Profile Clone(string newName)
         {
-            var p = new Profile(newName, 0) { Job = Job, SubJob = SubJob, SubJobLevel = SubJobLevel, PossessOnly = PossessOnly, Account = Account, Shortcut = Shortcut, Language = Language };
+            var p = new Profile(newName, 0) { Job = Job, SubJob = SubJob, SubJobLevel = SubJobLevel, PossessOnly = PossessOnly, Account = Account, Shortcut = Shortcut, Language = Language, CharSlot = CharSlot };
             foreach (var d in Slots) p.Slots.Add(d.Clone());
             return p;
         }
@@ -107,11 +109,12 @@ namespace XiaoYaOpt
                     int sysId;
                     if (p.SubJob.Length > 0 && !int.TryParse(p.SubJob, out sysId))
                         p.SubJob = Jobs.SystemOfJob(p.SubJob); // 舊版存的是單一職業代號，轉成所屬體系
-                    p.SubJobLevel = s.GetInt("subJobLevel", 0);
+                    p.SubJobLevel = 0; // 介面已移除副職業等級：舊設定存的等級不再套用，一律列出全部
                     p.PossessOnly = s.GetBool("possessOnly", false);
                     p.Account = s.Get("account", "");
                     p.Shortcut = s.Get("shortcut", "");
                     p.Language = s.Get("language", "");
+                    p.CharSlot = Math.Max(0, Math.Min(4, s.GetInt("charSlot", 0)));
                     // 舊版沒有 slotCount，固定 6 格
                     int count = Math.Max(Profile.MinSlots, Math.Min(Profile.MaxSlots, s.GetInt("slotCount", Profile.DefaultSlots)));
                     p.Slots.Clear();
@@ -147,6 +150,7 @@ namespace XiaoYaOpt
             s.Set("account", p.Account ?? "");
             s.Set("shortcut", p.Shortcut ?? "");
             s.Set("language", p.Language ?? "");
+            s.Set("charSlot", p.CharSlot);
             s.Set("slotCount", p.Slots.Count);
             for (int i = 0; i < p.Slots.Count; i++)
             {

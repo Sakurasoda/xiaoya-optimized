@@ -58,13 +58,13 @@ namespace XiaoYaOpt
         private readonly Button _btnDelete = new Button();
         private readonly ComboBox _cboJob = new ComboBox();
         private readonly ComboBox _cboSubJob = new ComboBox();
-        private readonly NumericUpDown _numSubLv = new NumericUpDown();
         private readonly ComboBox _cboAccount = new ComboBox();
         private readonly Button _btnLaunch = new Button();
         private readonly ComboBox _cboShortcut = new ComboBox();
         private readonly Button _btnShortcutRead = new Button();
         private readonly Button _btnShortcutWrite = new Button();
         private readonly Button _btnMacroNew = new Button();
+        private readonly ComboBox _cboCharSlot = new ComboBox();
         private readonly ComboBox _cboLanguage = new ComboBox();
         private const string NoShortcut = "（不綁定）";
         private DualJobDb _dj;
@@ -253,12 +253,16 @@ namespace XiaoYaOpt
             _cboSubJob.MaxDropDownItems = 20;
             foreach (var j in Jobs.SubJobChoices()) _cboSubJob.Items.Add(j);
             _cboSubJob.SelectedIndexChanged += OnJobChanged;
-            AddLabel(_grpProfile, "Lv", 428, 59);
-            _numSubLv.SetBounds(448, 56, 52, 23);
-            _numSubLv.Maximum = 110; // 副職業等級上限 110
-            _numSubLv.ValueChanged += OnJobChanged;
-            _tip.SetToolTip(_numSubLv, "副職業等級：只列出這個等級已經學得到的技能與技能等級。0 = 不限");
-            _grpProfile.Controls.AddRange(new Control[] { _cboJob, _cboSubJob, _numSubLv });
+            _grpProfile.Controls.AddRange(new Control[] { _cboJob, _cboSubJob });
+
+            AddLabel(_grpProfile, "角色", 508, 59);
+            _cboCharSlot.DropDownStyle = ComboBoxStyle.DropDownList;
+            _cboCharSlot.SetBounds(540, 56, 66, 23);
+            _cboCharSlot.DropDownWidth = 80;
+            _cboCharSlot.Items.AddRange(new object[] { "不指定", "第 1 個", "第 2 個", "第 3 個", "第 4 個" });
+            _tip.SetToolTip(_cboCharSlot, "這個角色在選角畫面的第幾個。\n" +
+                "按「用這個帳號開遊戲」時，會讓這個角色使用下面綁定的巨集（寫入 eco.ini 的 MacroName1～4）。");
+            _grpProfile.Controls.Add(_cboCharSlot);
 
             AddLabel(_grpProfile, "帳號", 12, 91);
             _cboAccount.DropDownStyle = ComboBoxStyle.DropDown; // 可直接輸入，下拉列出其他角色設定用過的帳號
@@ -654,15 +658,14 @@ namespace XiaoYaOpt
             _loadingEditor = true;
             SelectJob(_cboJob, p.Job);
             SelectJob(_cboSubJob, p.SubJob);
-            _numSubLv.Value = Clamp(_numSubLv, p.SubJobLevel);
             _chkPossess.Checked = p.PossessOnly;
             _cboAccount.Text = p.Account ?? "";
             _cboLanguage.SelectedItem = _cboLanguage.Items.Cast<GameLanguage.Choice>().FirstOrDefault(c => c.Code == (p.Language ?? ""))
                 ?? _cboLanguage.Items[0];
             FillShortcutList(p.Shortcut);
+            _cboCharSlot.SelectedIndex = Math.Max(0, Math.Min(4, p.CharSlot));
             _chkPossess.Enabled = _db != null;
             _cboJob.Enabled = _cboSubJob.Enabled = _db != null;
-            _numSubLv.Enabled = _db != null && !string.IsNullOrEmpty(p.SubJob);
             _slotPanel.SuspendLayout();
             for (int i = 0; i < MaxRows; i++)
             {
@@ -727,6 +730,7 @@ namespace XiaoYaOpt
             p.Account = _cboAccount.Text.Trim();
             var lang = _cboLanguage.SelectedItem as GameLanguage.Choice;
             p.Language = lang != null ? lang.Code : "";
+            p.CharSlot = Math.Max(0, _cboCharSlot.SelectedIndex);
             var chosenSet = _cboShortcut.SelectedItem as ShortcutSet;
             if (chosenSet != null) p.Shortcut = chosenSet.Name;
             else if (Convert.ToString(_cboShortcut.SelectedItem) == NoShortcut) p.Shortcut = "";
@@ -909,7 +913,7 @@ namespace XiaoYaOpt
             var sub = (JobInfo)_cboSubJob.SelectedItem;
             _current.Job = job.Slug;
             _current.SubJob = sub != null ? sub.Slug : "";
-            _current.SubJobLevel = (int)_numSubLv.Value;
+            _current.SubJobLevel = 0; // 副職業等級欄位已移除：一律列出副職業學得到的全部技能與等級
             if (_current.SubJob.Length > 0 && _dj == null && !EnsureDualJobData(true))
             {
                 // 讀不到副職業表：不套用副職業，避免列出錯誤的技能。
@@ -1364,6 +1368,12 @@ namespace XiaoYaOpt
                     string result = ExportShortcuts(true);
                     if (result == null) return; // 寫入失敗且使用者選擇不開遊戲
                     extra += "，" + result;
+                    // 讓選角畫面第 N 個角色使用綁定的巨集（巨集存在時才指定，避免指到不存在的名稱）
+                    if (_current.CharSlot >= 1 && GameShortcuts.LoadAll(_gameDir).Any(s => s.Name == _current.Shortcut))
+                    {
+                        GameLogin.WriteCharacterMacro(_gameDir, _current.CharSlot, _current.Shortcut);
+                        extra += "，第 " + _current.CharSlot + " 個角色使用此巨集";
+                    }
                 }
                 GameLogin.StartLauncher(_gameDir);
                 _lblStatus.Text = "已用帳號 " + id + " 開啟遊戲啟動器" + extra;
