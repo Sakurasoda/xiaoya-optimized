@@ -138,6 +138,15 @@ namespace XiaoYaOpt
             StartPosition = FormStartPosition.CenterScreen;
 
             BuildUi();
+            HookComboWheel(this);
+            // 視窗清單的「角色設定」欄編輯時是另一個 ComboBox，出現時再掛上
+            _grid.EditingControlShowing += (s, e) =>
+            {
+                var cb = e.Control as ComboBox;
+                if (cb == null) return;
+                cb.MouseWheel -= OnComboWheel;
+                cb.MouseWheel += OnComboWheel;
+            };
             LoadSettings();
             RefreshWindows();
             SetRunning(false);
@@ -392,6 +401,34 @@ namespace XiaoYaOpt
             _btnSave.Click += delegate { SaveSettings(); _lblStatus.Text = "設定已儲存"; };
             _lblStatus.SetBounds(338, 634, 290, 44);
             Controls.AddRange(new Control[] { _btnStart, _btnStop, _btnSave, _lblStatus });
+        }
+
+        /// <summary>
+        /// 滾輪不改設定（避免捲動畫面時誤改）：下拉選單沒展開時不換選項、展開後才用滾輪選；
+        /// 數字欄（技能時間、延遲時間、副職業等級）一律不受滾輪影響，要用鍵盤或上下箭頭改。
+        /// </summary>
+        private void HookComboWheel(Control parent)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                if (c is ComboBox || c is NumericUpDown) c.MouseWheel += OnComboWheel;
+                if (c.HasChildren && !(c is NumericUpDown)) HookComboWheel(c);
+            }
+        }
+
+        private void OnComboWheel(object sender, MouseEventArgs e)
+        {
+            var cb = sender as ComboBox;
+            if (cb != null && cb.DroppedDown) return; // 下拉展開時照常用滾輪選
+            var he = e as HandledMouseEventArgs;
+            if (he != null) he.Handled = true;
+            // 技能格裡的欄位：滾輪改成捲動技能格區塊，和滑到空白處一樣
+            var c = (Control)sender;
+            if (_slotPanel.Contains(c) && _slotPanel.VerticalScroll.Visible)
+            {
+                int y = -_slotPanel.AutoScrollPosition.Y - e.Delta / 120 * 29 * SystemInformation.MouseWheelScrollLines / 3;
+                _slotPanel.AutoScrollPosition = new Point(0, Math.Max(0, y));
+            }
         }
 
         private static KeyItem[] BuildKeyList()
