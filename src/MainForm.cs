@@ -64,7 +64,7 @@ namespace XiaoYaOpt
         private readonly ComboBox _cboShortcut = new ComboBox();
         private readonly Button _btnShortcutRead = new Button();
         private readonly Button _btnShortcutWrite = new Button();
-        private readonly Label _lblShortcutNote = new Label();
+        private readonly Button _btnMacroNew = new Button();
         private readonly ComboBox _cboLanguage = new ComboBox();
         private const string NoShortcut = "（不綁定）";
         private DualJobDb _dj;
@@ -304,11 +304,15 @@ namespace XiaoYaOpt
             _btnShortcutWrite.SetBounds(352, 116, 84, 27);
             _btnShortcutWrite.Click += delegate { WriteShortcutsNow(); };
             _tip.SetToolTip(_btnShortcutWrite, "把目前技能格的技能寫進這組巨集（只換有選技能的格子，其他按鍵、道具與表情巨集不動）。\n" +
-                "技能名稱用角色設定選的語系（不變更時用遊戲目前的語系）。遊戲要重開才會讀到。");
-            _lblShortcutNote.Text = "開遊戲時也會自動寫入";
-            _lblShortcutNote.SetBounds(442, 121, 160, 20);
-            _lblShortcutNote.ForeColor = Color.DimGray;
-            _grpProfile.Controls.AddRange(new Control[] { _cboShortcut, _btnShortcutRead, _btnShortcutWrite, _lblShortcutNote });
+                "技能名稱用角色設定選的語系（不變更時用遊戲目前的語系）。遊戲要重開才會讀到。\n" +
+                "按「用這個帳號開遊戲」時也會自動寫入，不用另外按。");
+            _btnMacroNew.Text = "新增巨集";
+            _btnMacroNew.SetBounds(440, 116, 84, 27);
+            _btnMacroNew.Click += delegate { NewMacro(); };
+            _tip.SetToolTip(_btnMacroNew, "在遊戲的 config 資料夾新增一組空白巨集（表情巨集照遊戲預設），並綁定到這個角色設定。\n" +
+                "官方更新把巨集清掉時，可以用它重建；技能會在「寫入巨集」或開遊戲時寫進去。\n" +
+                "新巨集要在遊戲裡指定給角色才會使用。");
+            _grpProfile.Controls.AddRange(new Control[] { _cboShortcut, _btnShortcutRead, _btnShortcutWrite, _btnMacroNew });
 
             AddLabel(_grpProfile, "啟用", 12, 150);
             AddLabel(_grpProfile, "按鍵", 52, 150);
@@ -1191,6 +1195,54 @@ namespace XiaoYaOpt
             return string.Equals((a ?? "").Trim(), (b ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>角色設定有綁定巨集，但遊戲資料夾裡已經找不到那個名稱。</summary>
+        private bool BoundMacroMissing()
+        {
+            if (_current == null || string.IsNullOrEmpty(_current.Shortcut) || !DualJobDb.LooksLikeGameDir(_gameDir)) return false;
+            return !GameShortcuts.LoadAll(_gameDir).Any(s => string.Equals(s.Name, _current.Shortcut, StringComparison.Ordinal));
+        }
+
+        /// <summary>「新增巨集」按鈕：新增一組空白巨集並綁定到目前的角色設定。</summary>
+        private void NewMacro()
+        {
+            if (!EnsureGameDir("要新增遊戲巨集。")) return;
+            EditorToProfile(_current);
+
+            // 預設名稱用角色設定名稱；已經有同名巨集時加上編號
+            string baseName = _current.Name.Length > GameShortcuts.MaxNameLength ? _current.Name.Substring(0, GameShortcuts.MaxNameLength) : _current.Name;
+            string suggestion = baseName;
+            for (int i = 2; i < 100 && GameShortcuts.ValidateNewName(_gameDir, suggestion) != null; i++)
+            {
+                string n = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                suggestion = (baseName.Length + n.Length > GameShortcuts.MaxNameLength ? baseName.Substring(0, GameShortcuts.MaxNameLength - n.Length) : baseName) + n;
+            }
+
+            string name;
+            using (var dlg = new PromptDialog("新增巨集", "巨集名稱（遊戲裡顯示的名稱）：", suggestion, n => GameShortcuts.ValidateNewName(_gameDir, n)))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                name = dlg.Value;
+            }
+            try
+            {
+                var set = GameShortcuts.Create(_gameDir, name);
+                _current.Shortcut = set.Name;
+                FillShortcutList(set.Name);
+                SaveSettings();
+                _lblStatus.Text = "已新增巨集「" + set.Name + "」並綁定";
+                string msg = "已新增巨集「" + set.Name + "」（" + Path.GetFileName(set.File) + "），並綁定到角色設定「" + _current.Name + "」。\n\n" +
+                    "技能快捷鍵目前是空的：按「寫入巨集」或「用這個帳號開遊戲」時會把技能格寫進去。\n" +
+                    "新巨集要在遊戲裡指定給角色才會使用。";
+                if (System.Diagnostics.Process.GetProcessesByName("eco").Length > 0)
+                    msg += "\n\n遊戲正在執行：已開著的遊戲可能要重開才看得到這組巨集。";
+                MessageBox.Show(this, msg, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "新增巨集失敗：" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
         /// <summary>「寫入巨集」按鈕：把目前的技能格寫進角色設定選擇的巨集。</summary>
         private void WriteShortcutsNow()
         {
@@ -1210,6 +1262,20 @@ namespace XiaoYaOpt
         {
             string error;
             var set = ChosenShortcutSet(out error);
+            if (set == null && BoundMacroMissing())
+            {
+                // 綁定的巨集不見了（例如官方更新清掉）：詢問要不要用同樣的名稱重建
+                if (MessageBox.Show(this, "綁定的巨集「" + _current.Shortcut + "」找不到了（可能被官方更新或遊戲清掉）。\n\n" +
+                        "要用同樣的名稱重新建立一組，再把技能寫進去嗎？", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                {
+                    try
+                    {
+                        set = GameShortcuts.Create(_gameDir, _current.Shortcut);
+                        FillShortcutList(set.Name);
+                    }
+                    catch (Exception ex) { return ExportFailed("重建巨集失敗：" + ex.Message, launching); }
+                }
+            }
             if (set == null) return ExportFailed(error, launching);
             if (_db == null) return ExportFailed("沒有載入技能表，無法寫入遊戲巨集。", launching);
 
