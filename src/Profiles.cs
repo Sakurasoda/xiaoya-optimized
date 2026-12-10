@@ -40,7 +40,7 @@ namespace XiaoYaOpt
         public string Account = "";
         /// <summary>綁定的遊戲快捷鍵設定名稱（config\MACROnn.xml 的 &lt;Name&gt;）；空字串表示沒有綁定。</summary>
         public string Shortcut = "";
-        /// <summary>開遊戲時切換的遊戲語系代碼（en／jp／id）；空字串表示不變更。</summary>
+        /// <summary>開遊戲時切換的遊戲語系代碼（en／jp／id／tw）；空字串表示不變更。</summary>
         public string Language = "";
         /// <summary>這個角色在選角畫面的第幾個（1～4）；開遊戲時把綁定的巨集指定給它。0 表示不指定。</summary>
         public int CharSlot;

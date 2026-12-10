@@ -10,13 +10,14 @@ namespace XiaoYaOpt
     /// 存在登錄檔 HKCU\Software\Nekogame\EcoClientExtension\ScriptLanguage\&lt;雜湊&gt; 的 Choice（DWORD），
     /// 雜湊是遊戲資料夾路徑轉小寫後的 FNV-1a 64 位元（UTF-8），所以是每個安裝資料夾一個設定、跟帳號無關。
     /// 遊戲啟動時讀取，所以在開遊戲前寫入就會生效。
-    /// Choice：0 = 預設（en，資料在 data\）、1 = jp、2 = id（三個值都已在遊戲裡切換實測）。
+    /// Choice：0 = 預設（en，資料在 data\）、1 = jp、2 = id、3 = tw（官方繁中，資料在 lang\tw\）。
+    /// 0～2 已在遊戲裡切換實測；3 與外掛 winmm.dll 內的語系順序 jp／id／tw 一致。
     /// </summary>
     internal static class GameLanguage
     {
         public const string Default = "en";
         private const string KeyRoot = @"Software\Nekogame\EcoClientExtension\ScriptLanguage\";
-        private static readonly string[] Codes = { "en", "jp", "id" };
+        private static readonly string[] Codes = { "en", "jp", "id", "tw" };
 
         public sealed class Choice
         {
@@ -34,6 +35,7 @@ namespace XiaoYaOpt
                 new Choice { Code = "en", Label = "預設語系" }, // 讀 data\（裝了中文化就是中文）
                 new Choice { Code = "jp", Label = "日本語" },
                 new Choice { Code = "id", Label = "Indonesia" },
+                new Choice { Code = "tw", Label = "繁體中文" },
             };
         }
 
